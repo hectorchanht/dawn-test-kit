@@ -1,0 +1,79 @@
+import { type Page } from '@playwright/test';
+import { type PageErrorPattern } from './errors.js';
+import { type MediaCardResult } from './media-card.js';
+export interface NoHorizontalOverflowOptions {
+    /** Sub-pixel rounding allowance in px. Default 0 — the rule is strict. */
+    tolerance?: number;
+}
+/**
+ * Dawn NO STRETCH rule as a test: the document must not scroll horizontally.
+ * Run it at the 360px project (createConfig's `mobile-360`) — a stretched or
+ * overflowing page is a launch-blocking defect at the narrowest phone width.
+ * The failure message names the elements sticking out past the viewport.
+ */
+export declare function expectNoHorizontalOverflow(page: Page, options?: NoHorizontalOverflowOptions): Promise<void>;
+export interface PageErrorOptions {
+    /** Console/page errors matching any pattern (substring or RegExp) don't count. */
+    ignore?: PageErrorPattern[];
+}
+export interface PageErrorCollector {
+    /** Live list of every error seen so far (unfiltered). */
+    readonly errors: string[];
+    /** Fail the test if any non-ignored error was collected. */
+    assertNone: () => void;
+    /** Stop listening. */
+    detach: () => void;
+}
+/**
+ * Attach console-error + pageerror listeners to a page and collect them.
+ * Pair with `collector.assertNone()` at the end of a flow — or use
+ * `expectNoPageErrors(page, flow)` which does both in one call.
+ */
+export declare function watchPageErrors(page: Page, options?: PageErrorOptions): PageErrorCollector;
+/**
+ * Run a flow while watching the page, then fail if it produced any console
+ * error or uncaught page error. Attach happens before the flow runs, so
+ * navigation errors inside the flow are caught too.
+ *
+ *   await expectNoPageErrors(page, async () => {
+ *     await page.goto('/');
+ *     await page.getByRole('button', { name: 'Save' }).click();
+ *   });
+ */
+export declare function expectNoPageErrors(page: Page, flow: (page: Page) => Promise<void>, options?: PageErrorOptions): Promise<void>;
+export declare function expectNoPageErrors(page: Page, options?: PageErrorOptions): Promise<void>;
+/**
+ * Dawn LINK MEDIA CARD rule as a test: the served HTML must carry og:title,
+ * og:description, a dedicated 1200x630 og:image at an absolute URL, and
+ * twitter:card. Pass a Playwright Page (its current HTML is read) or a raw
+ * HTML string. Returns the parsed card for further assertions.
+ */
+export declare function expectMediaCard(input: Page | string): Promise<MediaCardResult>;
+export interface ThemeScopeOptions {
+    /**
+     * Expected accent colour (any CSS colour). When given, the scope's
+     * `--color-accent` must resolve to exactly this colour.
+     */
+    accent?: string;
+    /**
+     * Require at least one control (button/input/select/textarea/role=button
+     * or switch) inside the scope. Default true.
+     */
+    requireControl?: boolean;
+}
+export interface ThemeScopeResult {
+    /** Resolved `--color-accent` value on the scope element. */
+    accent: string;
+    /** Computed background of the first control in the scope, if any. */
+    controlBackground: string | null;
+}
+/**
+ * Computed-style spot check for an Astryx-themed scope — the fleet waves
+ * learned that a wrong CSS cascade order silently leaves Astryx controls
+ * unpainted (transparent backgrounds, no error anywhere). This check makes
+ * that failure loud: the scope must exist, its `--color-accent` token must
+ * resolve (and match `accent` when given), and its first control must have a
+ * painted (non-transparent) background.
+ */
+export declare function expectThemeScope(page: Page, selector: string, options?: ThemeScopeOptions): Promise<ThemeScopeResult>;
+//# sourceMappingURL=checks.d.ts.map
