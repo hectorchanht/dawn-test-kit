@@ -77,3 +77,89 @@ test.describe('expectThemeScope', () => {
     );
   });
 });
+
+// G2: the accent comparison, the missing-scope branch and requireControl are
+// each proven to fail — a broken RGB normalisation that made every accent
+// compare equal would turn these red.
+test.describe('expectThemeScope — every failure branch', () => {
+  test('FAILS when the accent does not match', async ({ page }) => {
+    await page.goto('/good.html');
+    await expect(
+      expectThemeScope(page, '[data-astryx-theme]', { accent: '#ff0000' }),
+    ).rejects.toThrow(/expected #ff0000/);
+  });
+
+  test('accent match is colour-equal, not string-equal', async ({ page }) => {
+    await page.goto('/good.html');
+    await expectThemeScope(page, '[data-astryx-theme]', { accent: '#00C2B8' });
+    await expectThemeScope(page, '[data-astryx-theme]', { accent: 'rgb(0, 194, 184)' });
+  });
+
+  test('FAILS when the scope selector matches nothing', async ({ page }) => {
+    await page.goto('/good.html');
+    await expect(expectThemeScope(page, '[data-no-such-scope]')).rejects.toThrow(
+      /Theme scope "\[data-no-such-scope\]" not found/,
+    );
+  });
+
+  test('FAILS when the scope has no control (requireControl default true)', async ({ page }) => {
+    await page.goto('/scope-no-control.html');
+    await expect(expectThemeScope(page, '[data-astryx-theme]')).rejects.toThrow(
+      /no control found inside the scope/,
+    );
+  });
+
+  test('requireControl: false passes a control-less scope and still checks the accent', async ({
+    page,
+  }) => {
+    await page.goto('/scope-no-control.html');
+    const scope = await expectThemeScope(page, '[data-astryx-theme]', {
+      requireControl: false,
+      accent: '#00c2b8',
+    });
+    expect(scope.controlBackground).toBeNull();
+    await expect(
+      expectThemeScope(page, '[data-astryx-theme]', { requireControl: false, accent: '#ff0000' }),
+    ).rejects.toThrow(/expected #ff0000/);
+  });
+});
+
+// G6: the no-flow overload `expectNoPageErrors(page, options)` reloads the
+// current page under the watcher, and `ignore` works through the Page helper.
+test.describe('expectNoPageErrors — no-flow overload and ignore', () => {
+  test('no-flow passes on the good page', async ({ page }) => {
+    await page.goto('/good.html');
+    await expectNoPageErrors(page);
+  });
+
+  test('no-flow FAILS on the error page (it reloads under the watcher)', async ({ page }) => {
+    await page.goto('/error.html');
+    await expect(expectNoPageErrors(page)).rejects.toThrow(/no page errors/);
+  });
+
+  test('no-flow + ignore covering every error passes', async ({ page }) => {
+    await page.goto('/error.html');
+    await expectNoPageErrors(page, { ignore: ['fixture console error', /fixture page error/] });
+  });
+
+  test('no-flow + ignore covering only one error still FAILS on the other', async ({ page }) => {
+    await page.goto('/error.html');
+    await expect(
+      expectNoPageErrors(page, { ignore: ['fixture console error'] }),
+    ).rejects.toThrow(/pageerror: fixture page error/);
+  });
+
+  test('flow + ignore passes through the third argument', async ({ page }) => {
+    await expectNoPageErrors(
+      page,
+      async () => {
+        await page.goto('/error.html');
+      },
+      { ignore: ['fixture console error', 'fixture page error'] },
+    );
+  });
+
+  test('no-flow on about:blank throws instead of passing vacuously', async ({ page }) => {
+    await expect(expectNoPageErrors(page)).rejects.toThrow(/navigate first/);
+  });
+});

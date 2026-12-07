@@ -1,0 +1,68 @@
+name: ci
+
+# This package IS the fleet's verify leg: a check that wrongly passes turns
+# every consumer's e2e suite green while the rule it guards is broken. So the
+# self-test that proves each check both ways runs on every push, against both
+# ends of the @playwright/test peer range, and weekly with no push at all.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 3 * * 1' # weekly: a new Playwright release can break a check with no push here
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: dist sync + unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check:dist # committed dist/ == fresh build of src/ (G4)
+      - run: npm test
+
+  e2e:
+    # Self-test: every Page-facing check passes on a good fixture and FAILS on
+    # a broken one. Run at both ends of the peer range (G3): the floor is the
+    # version in package.json's peerDependencies, `latest` catches a new
+    # Playwright release that changes devices or the Page API.
+    name: e2e self-test (@playwright/test ${{ matrix.playwright }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        playwright: [floor, latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: install @playwright/test ${{ matrix.playwright }}
+        run: |
+          if [ "${{ matrix.playwright }}" = floor ]; then
+            v=$(node -p "require('./package.json').peerDependencies['@playwright/test'].replace(/^[\^~>=]+/, '')")
+          else
+            v=latest
+          fi
+          npm i --no-save "@playwright/test@$v"
+          echo "testing against @playwright/test $(npx playwright --version)" >> "$GITHUB_STEP_SUMMARY"
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run test:e2e
+
+  consumers:
+    uses: ./.github/workflows/consumers.yml
+    with:
+      package: '@dawn-studio/test-kit'
+      underlying: '@playwright/test'
+    secrets: inherit

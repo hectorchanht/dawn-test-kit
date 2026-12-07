@@ -14,6 +14,8 @@ rules the same way instead of re-inventing them per repo.
 - **`expectNoPageErrors(page, flow)`** — runs a flow while collecting
   console errors and uncaught page errors, then fails if any occurred.
   (`watchPageErrors(page)` returns a collector when you need manual control.)
+  `expectNoPageErrors(page, { ignore })` with no flow reloads the current page
+  under the watcher (navigate first; on `about:blank` it throws).
 - **`expectMediaCard(page | html)`** — the LINK MEDIA CARD rule:
   `og:title`, `og:description`, a dedicated 1200x630 `og:image` at an
   absolute URL, and `twitter:card` must all be present in the served HTML.
@@ -85,8 +87,36 @@ Options worth knowing:
 ## Development
 
 ```bash
-npm test        # Vitest unit tests (pure parts)
-npm run build   # tsc -> dist/
+npm test          # Vitest unit tests (pure parts + public API surface)
+npm run check:dist  # committed dist/ == a fresh tsc build of src/
+npm run build     # tsc -> dist/ (commit dist/ with the src change)
 npm run test:e2e  # Playwright self-test: every helper passes on a good
                   # fixture page and FAILS on a deliberately broken one
+```
+
+`prepublishOnly` runs `check:dist`, `build`, then `test:all` (unit + e2e):
+nothing publishes without the self-test proving every check can fail.
+
+## CI and the peer range
+
+`.github/workflows/ci.yml` runs on every push, every PR and weekly:
+
+- **dist sync + unit** — `check:dist`, then Vitest.
+- **e2e self-test** at both ends of the `@playwright/test` peer range: the
+  floor in `peerDependencies` (1.40.0) and `latest`. The peer range is a
+  tested contract; raise the floor if the floor job ever goes red.
+- **consumers** — the fleet consumer register (below).
+
+## Consumer register
+
+`.github/workflows/consumers.yml` (reusable: every shared `@dawn-studio`
+package calls it) and `scripts/consumers.mjs` derive, live from each repo's
+`package.json`, which fleet apps import a package and at which range, and
+which apps still use the underlying library directly. The job summary is the
+register; it fails when an adopter's range excludes the latest published
+version (drift). Without the `CONSUMERS_TOKEN` secret (a read-only PAT) it sees
+public repos only, and says so.
+
+```bash
+node scripts/consumers.mjs --package @dawn-studio/test-kit --underlying @playwright/test
 ```

@@ -68,17 +68,23 @@ export function watchPageErrors(page, options = {}) {
     };
 }
 export async function expectNoPageErrors(page, flowOrOptions, maybeOptions) {
-    const flow = typeof flowOrOptions === 'function' ? flowOrOptions : undefined;
+    const flow = typeof flowOrOptions === 'function' ? flowOrOptions : reloadCurrentPage;
     const options = (typeof flowOrOptions === 'function' ? maybeOptions : flowOrOptions) ?? {};
     const collector = watchPageErrors(page, options);
     try {
-        if (flow)
-            await flow(page);
+        await flow(page);
     }
     finally {
         collector.detach();
     }
     collector.assertNone();
+}
+async function reloadCurrentPage(page) {
+    if (page.url() === 'about:blank') {
+        throw new Error('expectNoPageErrors(page, options) reloads the current page, but the page is on ' +
+            'about:blank — navigate first (page.goto) or pass a flow: expectNoPageErrors(page, flow).');
+    }
+    await page.reload();
 }
 /* ------------------------------------------------------------------ */
 /* LINK MEDIA CARD                                                     */

@@ -114,21 +114,40 @@ export async function expectNoPageErrors(
   flow: (page: Page) => Promise<void>,
   options?: PageErrorOptions,
 ): Promise<void>;
+/**
+ * No-flow form: reloads the page's current URL under the watcher and fails on
+ * any error the load produces. (Listeners only see errors raised after they
+ * attach, so a no-flow check that did not reload could never fail.)
+ * Navigate first — on `about:blank` this throws instead of passing vacuously.
+ *
+ *   await page.goto('/pricing');
+ *   await expectNoPageErrors(page, { ignore: [/favicon/] });
+ */
 export async function expectNoPageErrors(page: Page, options?: PageErrorOptions): Promise<void>;
 export async function expectNoPageErrors(
   page: Page,
   flowOrOptions?: ((page: Page) => Promise<void>) | PageErrorOptions,
   maybeOptions?: PageErrorOptions,
 ): Promise<void> {
-  const flow = typeof flowOrOptions === 'function' ? flowOrOptions : undefined;
+  const flow = typeof flowOrOptions === 'function' ? flowOrOptions : reloadCurrentPage;
   const options = (typeof flowOrOptions === 'function' ? maybeOptions : flowOrOptions) ?? {};
   const collector = watchPageErrors(page, options);
   try {
-    if (flow) await flow(page);
+    await flow(page);
   } finally {
     collector.detach();
   }
   collector.assertNone();
+}
+
+async function reloadCurrentPage(page: Page): Promise<void> {
+  if (page.url() === 'about:blank') {
+    throw new Error(
+      'expectNoPageErrors(page, options) reloads the current page, but the page is on ' +
+        'about:blank — navigate first (page.goto) or pass a flow: expectNoPageErrors(page, flow).',
+    );
+  }
+  await page.reload();
 }
 
 /* ------------------------------------------------------------------ */

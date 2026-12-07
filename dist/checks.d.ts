@@ -41,6 +41,15 @@ export declare function watchPageErrors(page: Page, options?: PageErrorOptions):
  *   });
  */
 export declare function expectNoPageErrors(page: Page, flow: (page: Page) => Promise<void>, options?: PageErrorOptions): Promise<void>;
+/**
+ * No-flow form: reloads the page's current URL under the watcher and fails on
+ * any error the load produces. (Listeners only see errors raised after they
+ * attach, so a no-flow check that did not reload could never fail.)
+ * Navigate first — on `about:blank` this throws instead of passing vacuously.
+ *
+ *   await page.goto('/pricing');
+ *   await expectNoPageErrors(page, { ignore: [/favicon/] });
+ */
 export declare function expectNoPageErrors(page: Page, options?: PageErrorOptions): Promise<void>;
 /**
  * Dawn LINK MEDIA CARD rule as a test: the served HTML must carry og:title,

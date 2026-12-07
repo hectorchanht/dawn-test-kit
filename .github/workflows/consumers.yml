@@ -1,0 +1,48 @@
+name: consumers
+
+# Fleet consumer register for a shared @dawn-studio package (G5 / analytics G2).
+# One copy, here; every shared package calls it:
+#   uses: hectorchanht/dawn-test-kit/.github/workflows/consumers.yml@main
+# Derives who imports the package, at which range, live from each repo's
+# package.json, and fails on version drift (an adopter whose range excludes
+# the latest published version). Without the CONSUMERS_TOKEN secret it sees
+# public repos only, and says so in the job summary.
+on:
+  workflow_call:
+    inputs:
+      package:
+        description: npm name of the shared package, e.g. @dawn-studio/analytics
+        required: true
+        type: string
+      underlying:
+        description: the library the package wraps (repos using it directly are listed as not adopted)
+        required: false
+        type: string
+        default: ''
+    secrets:
+      CONSUMERS_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  register:
+    name: consumers of ${{ inputs.package }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: hectorchanht/dawn-test-kit
+          ref: main
+          path: dawn-test-kit
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --no-save --no-audit --no-fund semver@7
+        working-directory: dawn-test-kit
+      - run: node scripts/consumers.mjs --package "${{ inputs.package }}" ${{ inputs.underlying && format('--underlying "{0}"', inputs.underlying) || '' }}
+        working-directory: dawn-test-kit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONSUMERS_TOKEN: ${{ secrets.CONSUMERS_TOKEN }}
