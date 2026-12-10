@@ -1,0 +1,98 @@
+name: deploy-gate
+
+# Dawn Deploy Gate as a reusable workflow - one copy, here; every Dawn repo's
+# deploy job calls it and ships ONLY the artifact it uploads:
+#
+#   jobs:
+#     gate:
+#       uses: hectorchanht/dawn-test-kit/.github/workflows/deploy-gate.yml@main
+#       with: { live-base: https://example.dawnstudio.app/ }
+#     deploy:
+#       needs: gate
+#       steps:
+#         - uses: actions/download-artifact@v4
+#           with: { name: deploy-set, path: deploy-set }
+#         - run: npx wrangler@4 pages deploy deploy-set --project-name example
+#
+# Stage = the caller's git-tracked files under `src`, minus dot-paths, minus
+# *.md not on the allowlist (`<src>/.deploy-gate.json` "allow_md"), minus its
+# "exclude" globs. Gate = never-ship list hard-fails (dotfiles, secrets,
+# internal md). With `live-base`, the set is reconciled against live bytes and
+# the drift (new / changed paths) is written to the job summary; the commit
+# being deployed is the acknowledgment, so CI reconcile runs in report mode.
+# When `build` is given, it runs first and `src` is its output directory.
+# Canon: dawn-anatomy/Deploy-Gate-Rules-2026-11-19.md.
+on:
+  workflow_call:
+    inputs:
+      src:
+        description: directory to stage from (repo root by default, or the build output dir)
+        type: string
+        default: .
+      build:
+        description: optional shell command that produces `src` (runs before staging)
+        type: string
+        default: ''
+      node-version:
+        description: Node version for `build` (only when build is set)
+        type: string
+        default: '22'
+      live-base:
+        description: production origin to reconcile against (report mode), e.g. https://openride.dawnstudio.app/
+        type: string
+        default: ''
+      artifact:
+        description: name of the uploaded gated deploy set
+        type: string
+        default: deploy-set
+      gate-ref:
+        description: dawn-test-kit ref that supplies deploy_gate.py
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: deploy gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: hectorchanht/dawn-test-kit
+          ref: ${{ inputs.gate-ref }}
+          path: .dawn-deploy-gate
+      - if: inputs.build != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Build
+        if: inputs.build != ''
+        run: ${{ inputs.build }}
+      - name: Stage + gate (never-ship list)
+        env:
+          SRC: ${{ inputs.src }}
+        run: |
+          cfg=".deploy-gate.json"; [ -f "$SRC/$cfg" ] || cfg="$GITHUB_WORKSPACE/.deploy-gate.json"
+          args=()
+          [ -f "$cfg" ] && args+=(--config "$cfg")
+          python3 .dawn-deploy-gate/deploy-gate/deploy_gate.py --stage "$SRC" "$RUNNER_TEMP/deploy-set" "${args[@]}" | tee "$RUNNER_TEMP/gate.txt"
+      - name: Reconcile vs live (report)
+        if: inputs.live-base != ''
+        env:
+          LIVE: ${{ inputs.live-base }}
+        run: |
+          python3 .dawn-deploy-gate/deploy-gate/deploy_gate.py "$RUNNER_TEMP/deploy-set" --live-base "$LIVE" --reconcile report | tee "$RUNNER_TEMP/reconcile.txt"
+          { echo "### Deploy gate: reconcile vs $LIVE"; echo '```'; grep -E '^  reconcile|deploy_gate:' "$RUNNER_TEMP/reconcile.txt" | head -200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Summary
+        run: |
+          { echo "### Deploy gate: PASS"; echo '```'; cat "$RUNNER_TEMP/gate.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ runner.temp }}/deploy-set
+          include-hidden-files: false
+          if-no-files-found: error
+          retention-days: 7

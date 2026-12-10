@@ -120,3 +120,41 @@ public repos only, and says so.
 ```bash
 node scripts/consumers.mjs --package @dawn-studio/test-kit --underlying @playwright/test
 ```
+
+## Deploy gate (`deploy-gate/`)
+
+The Dawn Deploy Gate lives here, one copy for the whole fleet
+(Python 3.9+, stdlib only). Nothing ships without its PASS.
+
+- **`deploy-gate/deploy_gate.py`** — gates a staged deploy set: fails (exit 1)
+  on any dotfile/dot-dir, any secret-pattern file, any `*.md` not on the
+  project allowlist, and (with `--live-manifest` or `--live-base`) any drift
+  vs live not listed in `--ack-new`. `--stage SRC DEST` builds the set from
+  SRC's git-tracked files first. Per-project config: `.deploy-gate.json`
+  `{"allow_md": [], "exclude": []}` (default allowlist: empty — no md ships).
+- **`.github/workflows/deploy-gate.yml`** — reusable workflow: stage → gate →
+  upload the gated set as the `deploy-set` artifact. The caller's deploy job
+  downloads that artifact and ships it, so only gated bytes reach production.
+- **`deploy-gate/live_probe.py`** + **`fleet-leak-probe.yml`** — daily live
+  check of every property in `products.json` for served never-ship files.
+- Seam tests: `python3 -m unittest discover -s deploy-gate`
+  (CI: `deploy-gate-selftest.yml`).
+
+```yaml
+jobs:
+  gate:
+    uses: hectorchanht/dawn-test-kit/.github/workflows/deploy-gate.yml@main
+    with: { live-base: https://example.dawnstudio.app/ }
+  deploy:
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: deploy-set, path: deploy-set }
+      - run: npx --yes wrangler@4 pages deploy deploy-set --project-name example
+```
+
+Git-connected Cloudflare Pages projects (build from the repo on push) use the
+same script as their build step:
+`curl -fsSL https://raw.githubusercontent.com/hectorchanht/dawn-test-kit/main/deploy-gate/deploy_gate.py -o /tmp/deploy_gate.py && python3 /tmp/deploy_gate.py --stage . dist`
+with build output directory `dist`.

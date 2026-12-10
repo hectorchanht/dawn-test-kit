@@ -1,0 +1,29 @@
+name: fleet-leak-probe
+
+# Stage 10 (live-verify) of the Dawn deploy pipeline, fleet-wide: asks every
+# live property in https://dawnstudio.app/products.json for never-ship paths
+# (.git/, .env, .planning/, CLAUDE.md, README.md, .github/ ...) and goes red
+# while any is served. Red here = a deploy path not yet behind the gate.
+on:
+  schedule:
+    - cron: '7 4 * * *'
+  workflow_dispatch:
+  push:
+    paths: [deploy-gate/live_probe.py, .github/workflows/fleet-leak-probe.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe live fleet
+        run: |
+          set -o pipefail
+          python3 deploy-gate/live_probe.py | tee probe.txt
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### Fleet leak probe"; echo '```'; tail -1 probe.txt; grep -v '^ok' probe.txt | head -100; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
