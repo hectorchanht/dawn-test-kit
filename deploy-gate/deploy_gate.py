@@ -2,7 +2,7 @@
 """Dawn Deploy Gate - nothing ships without a PASS.
 
 Run it on the STAGED deploy set (the exact directory that will be uploaded),
-immediately before the deploy command. Python 3.9+, standard library only.
+immediately before the deploy command. Python 3.8+, standard library only.
 
   check    deploy_gate.py <set_dir> [--allow-md P ...] [--config F]
            [--live-manifest M.json | --live-base URL] [--ack-new P ...]
@@ -14,7 +14,10 @@ immediately before the deploy command. Python 3.9+, standard library only.
   baseline deploy_gate.py <set_dir> --emit-manifest out.json
 
 FAIL (exit 1) on, unconditionally:
-  - any dotfile / dot-directory anywhere in the set (.git, .github, .env ...)
+  - any dotfile / dot-directory anywhere in the set (.git, .github, .env ...);
+    the one bounded exception is a path under .well-known/ (RFC 8615, the
+    public URI namespace: assetlinks.json, security.txt) that the project
+    lists in "allow_dot" - any other allow_dot entry is a usage error
   - any secret-pattern file (*.pem, *.key, *.p12, *.pfx, id_rsa*, id_ed25519*,
     basename containing "secret" or "credential", .env*)
   - any *.md not on the project's allowlist (--allow-md / config "allow_md")
@@ -23,7 +26,8 @@ FAIL (exit 1) on, unconditionally:
 PASS = exit 0. Usage error = exit 2.
 
 Config file (default <src_dir or set_dir>/.deploy-gate.json, optional):
-  {"allow_md": ["changelog.md"], "exclude": ["test.js", "package.json"]}
+  {"allow_md": ["changelog.md"], "exclude": ["test.js", "package.json"],
+   "allow_dot": [".well-known/assetlinks.json"]}
 
 Canon: dawn-anatomy/Deploy-Gate-Rules-2026-11-19.md. Shared copy, one owner:
 hectorchanht/dawn-test-kit deploy-gate/. Repos call the reusable workflow
@@ -76,6 +80,23 @@ def matches(path: str, patterns) -> bool:
     return any(fnmatch.fnmatchcase(path, p.lstrip("/")) for p in patterns)
 
 
+WELL_KNOWN = ".well-known/"
+
+
+def check_allow_dot(patterns) -> None:
+    for p in patterns:
+        rest = p.lstrip("/")
+        if not rest.startswith(WELL_KNOWN) or is_dot(rest[len(WELL_KNOWN):]):
+            raise ValueError(f"allow_dot '{p}': only paths under {WELL_KNOWN} may be allowed")
+
+
+def dot_allowed(path: str, allow_dot) -> bool:
+    """A dot-path ships only when listed AND its only dot component is the
+    leading .well-known/ (so a glob can never wave through a nested .env)."""
+    return (path.startswith(WELL_KNOWN) and not is_dot(path[len(WELL_KNOWN):])
+            and matches(path, allow_dot))
+
+
 def is_dot(path: str) -> bool:
     return any(part.startswith(".") for part in path.split("/"))
 
@@ -100,18 +121,19 @@ def load_config(path: str | None) -> dict:
         cfg = json.load(fh)
     if not isinstance(cfg, dict):
         raise ValueError(f"{path}: config must be a JSON object")
-    for key in ("allow_md", "exclude"):
+    for key in ("allow_md", "exclude", "allow_dot"):
         if not isinstance(cfg.get(key, []), list):
             raise ValueError(f"{path}: '{key}' must be a list of paths/globs")
+    check_allow_dot(cfg.get("allow_dot", []))
     return cfg
 
 
 # ---------------------------------------------------------------- privacy
 
-def privacy_findings(files: list[str], allow_md) -> dict:
+def privacy_findings(files: list[str], allow_md, allow_dot=()) -> dict:
     dot, secret, md = [], [], []
     for f in files:
-        if is_dot(f):
+        if is_dot(f) and not dot_allowed(f, allow_dot):
             dot.append(f)
         if is_secret(f):
             secret.append(f)
@@ -169,12 +191,12 @@ def tracked_files(src: str) -> list[str]:
     return walk(src)
 
 
-def stage(src: str, dest: str, allow_md, exclude) -> dict:
+def stage(src: str, dest: str, allow_md, exclude, allow_dot=()) -> dict:
     if os.path.exists(dest) and os.listdir(dest):
         raise ValueError(f"stage target {dest} exists and is not empty")
     copied, skipped = [], []
     for f in tracked_files(src):
-        if is_dot(f) or (is_md(f) and not matches(f, allow_md)) or matches(f, exclude):
+        if (is_dot(f) and not dot_allowed(f, allow_dot)) or (is_md(f) and not matches(f, allow_md)) or matches(f, exclude):
             skipped.append(f)
             continue
         target = os.path.join(dest, f)
@@ -196,6 +218,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", help=f"JSON config (default: <src or set>/{CONFIG_NAME})")
     p.add_argument("--allow-md", action="append", default=[], metavar="PATH",
                    help="a deliberately public .md path or glob (repeatable)")
+    p.add_argument("--allow-dot", action="append", default=[], metavar="PATH",
+                   help="a public path under .well-known/ that may ship (repeatable)")
     p.add_argument("--live-manifest", help="live baseline: JSON {path: sha256}")
     p.add_argument("--live-base", help="live baseline: origin URL; each path's live bytes are fetched")
     p.add_argument("--ack-new", action="append", default=[], metavar="PATH",
@@ -227,15 +251,21 @@ def run(argv=None) -> int:
         return 2
     allow_md = list(cfg.get("allow_md", [])) + args.allow_md
     exclude = list(cfg.get("exclude", []))
+    allow_dot = list(cfg.get("allow_dot", [])) + args.allow_dot
+    try:
+        check_allow_dot(allow_dot)
+    except ValueError as e:
+        print(f"deploy_gate: {e}", file=sys.stderr)
+        return 2
 
-    report: dict = {"set": os.path.abspath(set_dir), "allow_md": allow_md}
+    report: dict = {"set": os.path.abspath(set_dir), "allow_md": allow_md, "allow_dot": allow_dot}
     if args.stage:
         src = args.stage[0]
         if not os.path.isdir(src):
             print(f"deploy_gate: stage source {src} is not a directory", file=sys.stderr)
             return 2
         try:
-            report["stage"] = stage(src, set_dir, allow_md, exclude)
+            report["stage"] = stage(src, set_dir, allow_md, exclude, allow_dot)
         except ValueError as e:
             print(f"deploy_gate: {e}", file=sys.stderr)
             return 2
@@ -251,7 +281,7 @@ def run(argv=None) -> int:
         print(f"deploy_gate: manifest of {len(files)} files -> {args.emit_manifest}")
         return 0
 
-    failures = privacy_findings(files, allow_md)
+    failures = privacy_findings(files, allow_md, allow_dot)
     if args.live_manifest or args.live_base:
         live = None
         if args.live_manifest:

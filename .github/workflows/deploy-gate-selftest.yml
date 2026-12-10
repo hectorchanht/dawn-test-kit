@@ -16,12 +16,7 @@ permissions:
 jobs:
   selftest:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python: ['3.9', '3.12']
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - run: python -m unittest discover -s deploy-gate -v
+      # The runner's own python3 - the exact interpreter deploy-gate.yml uses.
+      - run: python3 --version && python3 -m unittest discover -s deploy-gate -v

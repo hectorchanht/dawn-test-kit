@@ -254,3 +254,29 @@ class LiveProbe(unittest.TestCase):
                                            {"url": "https://a.dawnstudio.app/"}, {"url": "x"}]))
             self.assertEqual(live_probe.load_products(os.path.join(d, "p.json")),
                              ["https://a.dawnstudio.app/"])
+
+
+class WellKnown(Tmp):
+    def test_well_known_fails_unless_listed(self):
+        write(self.set, ".well-known/assetlinks.json", "[]")
+        self.assertEqual(gate(self.set)[0], 1)
+        self.assertEqual(gate(self.set, "--allow-dot", ".well-known/assetlinks.json")[0], 0)
+
+    def test_allow_dot_outside_well_known_is_refused(self):
+        write(self.set, ".git/HEAD")
+        for bad in (".git/HEAD", ".well-known/.env", "x/.well-known/a", ".well-known/../.git/HEAD"):
+            self.assertEqual(gate(self.set, "--allow-dot", bad)[0], 2, bad)
+
+    def test_allowed_well_known_still_fails_secret_and_md_rules(self):
+        write(self.set, ".well-known/credentials.json")
+        write(self.set, ".well-known/notes.md")
+        code, rep = gate_json(self.set, "--allow-dot", ".well-known/*")
+        self.assertEqual(code, 1)
+        self.assertEqual(rep["failures"]["secrets"], [".well-known/credentials.json"])
+        self.assertEqual(rep["failures"]["markdown"], [".well-known/notes.md"])
+
+    def test_glob_cannot_wave_through_nested_dotfile(self):
+        write(self.set, ".well-known/sub/.hidden")
+        code, rep = gate_json(self.set, "--allow-dot", ".well-known/*")
+        self.assertEqual(code, 1)
+        self.assertEqual(rep["failures"]["dotfiles"], [".well-known/sub/.hidden"])

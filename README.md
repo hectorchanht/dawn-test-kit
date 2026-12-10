@@ -124,7 +124,7 @@ node scripts/consumers.mjs --package @dawn-studio/test-kit --underlying @playwri
 ## Deploy gate (`deploy-gate/`)
 
 The Dawn Deploy Gate lives here, one copy for the whole fleet
-(Python 3.9+, stdlib only). Nothing ships without its PASS.
+(Python 3.8+, stdlib only). Nothing ships without its PASS.
 
 - **`deploy-gate/deploy_gate.py`** — gates a staged deploy set: fails (exit 1)
   on any dotfile/dot-dir, any secret-pattern file, any `*.md` not on the
