@@ -84,6 +84,30 @@ Options worth knowing:
 - `expectThemeScope(page, selector, { requireControl: false })` — skip the
   painted-control requirement for scopes with no controls yet.
 
+## Landing smoke check (`landing/`)
+
+Static Dawn landings (`<name>.dawnstudio.app`) carry a byte-identical vendored
+copy of [`landing/check-site.py`](landing/check-site.py) (stdlib Python, no
+install). It exits non-zero when a landing is broken, against the repo tree
+and the live site:
+
+| check | fails when |
+|---|---|
+| `text` | rendered homepage visible text < 800 chars (headless Chrome; raw HTML fallback is reported as `renderer=raw`) |
+| `goal` / `roadmap` | no END GOAL / ROADMAP section (EN or 最終目標 / 路線圖) |
+| `og` | `og:image` missing, not 200 / not in the repo, or not 1200x630 |
+| `lang` | no 繁中 toggle control, or no EN marker (EN control or English-variant markup) |
+| `assets` | any homepage img/script/link/source asset 404s (repo: same-site files missing) |
+
+```bash
+python3 check-site.py            # in a landing repo: repo tree + its canonical live URL
+python3 landing/fleet.py ../openpaper ../openmath   # fleet pass/fail table
+python3 -m unittest landing/test_check_site.py      # self-test (runs in CI)
+```
+
+Edit the canonical copy here, run the self-test, then re-vendor; a landing's
+copy is checked by MD5 against this file.
+
 ## Development
 
 ```bash

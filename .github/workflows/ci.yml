@@ -66,6 +66,19 @@ jobs:
       - run: npm run build
       - run: npm run test:e2e
 
+  landing:
+    # landing/check-site.py is vendored into every static Dawn landing; its
+    # self-test proves each check PASSES on a good landing and FAILS on a broken
+    # one (repo + live mode; raw HTML and headless-Chrome renderers).
+    name: landing check-site self-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -W error::ResourceWarning -m unittest -v landing/test_check_site.py
+
   consumers:
     uses: ./.github/workflows/consumers.yml
     with:
