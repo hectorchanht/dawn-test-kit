@@ -3,7 +3,7 @@
 
   fleet.py DIR [DIR ...] [--json out.json] [--md out.md]
 
-Each DIR is a landing repo checkout; its own vendored check-site.py is used when
+Each DIR is a landing repo checkout; its own vendored .smoke/check-site.py is used when
 present (that is what ships), else the canonical one next to this file.
 Exit 1 if any landing fails.
 """
@@ -18,7 +18,7 @@ CANON = os.path.join(HERE, "check-site.py")
 
 
 def run_one(repo):
-    script = os.path.join(repo, "check-site.py")
+    script = os.path.join(repo, ".smoke", "check-site.py")
     if not os.path.isfile(script):
         script = CANON
     p = subprocess.run([sys.executable, script, "--repo", repo, "--json"], capture_output=True, text=True, timeout=300)

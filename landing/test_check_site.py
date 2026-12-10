@@ -182,6 +182,21 @@ class RawRendererTest(Base):
         self.both("text", js_text=True)
 
 
+class DefaultRepoTest(unittest.TestCase):
+    def test_vendored_in_dot_dir_checks_the_parent(self):
+        d = tempfile.mkdtemp()
+        try:
+            os.mkdir(os.path.join(d, ".smoke"))
+            dst = os.path.join(d, ".smoke", "check-site.py")
+            shutil.copy(os.path.join(HERE, "check-site.py"), dst)
+            sp = importlib.util.spec_from_file_location("cs_vendored", dst)
+            m = importlib.util.module_from_spec(sp)
+            sp.loader.exec_module(m)
+            self.assertEqual(os.path.realpath(m.default_repo()), os.path.realpath(d))
+        finally:
+            shutil.rmtree(d)
+
+
 class ImageSizeTest(unittest.TestCase):
     def test_png(self):
         self.assertEqual(cs.image_size(png(1200, 630)), (1200, 630))

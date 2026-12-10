@@ -2,8 +2,9 @@
 """check-site.py — Dawn landing smoke check. FAILS (exit 1) when a landing is broken.
 
 Canonical source: github.com/hectorchanht/dawn-test-kit  landing/check-site.py
-Landing repos carry a byte-identical vendored copy; do not edit the copy, edit
-the canonical one (tests: landing/test_check_site.py) and re-vendor.
+Landing repos carry a byte-identical vendored copy at .smoke/check-site.py (a
+dot-dir, so the deploy gate never ships it); do not edit the copy, edit the
+canonical one (tests: landing/test_check_site.py) and re-vendor.
 
 Checks, against the LIVE site and/or the REPO tree:
   text      homepage visible text (rendered DOM) >= --min-text chars
@@ -15,7 +16,7 @@ Checks, against the LIVE site and/or the REPO tree:
             (live: HTTP status < 400; repo: same-site files exist)
 
 Usage:
-  check-site.py                       # repo = this script's dir, live = its canonical URL
+  check-site.py                       # repo = the repo holding .smoke/, live = its canonical URL
   check-site.py --repo DIR            # repo tree only (add --live URL for both)
   check-site.py --live https://x.dawnstudio.app/
   check-site.py --json                # machine-readable result
@@ -329,6 +330,13 @@ def check_repo(repo, min_text, chrome):
 
 # ---------------------------------------------------------------- main
 
+def default_repo():
+    """The repo this copy is vendored into: its own dir, or the parent when it sits
+    in a dot-dir such as .smoke/ (dot-paths never ship, so the check stays off the site)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.dirname(here) if os.path.basename(here).startswith(".") else here
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Dawn landing smoke check (fails if broken).")
     ap.add_argument("--repo", help="repo tree to check (default: this script's directory when no --live)")
@@ -340,7 +348,7 @@ def main(argv=None):
 
     chrome = find_chrome()
     report = {"version": VERSION, "renderer": chrome or "raw", "targets": []}
-    repo = a.repo or (None if a.live else os.path.dirname(os.path.abspath(__file__)))
+    repo = a.repo or (None if a.live else default_repo())
     live = a.live
     if repo:
         res, canon = check_repo(repo, a.min_text, chrome)

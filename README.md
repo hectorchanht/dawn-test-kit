@@ -87,8 +87,9 @@ Options worth knowing:
 ## Landing smoke check (`landing/`)
 
 Static Dawn landings (`<name>.dawnstudio.app`) carry a byte-identical vendored
-copy of [`landing/check-site.py`](landing/check-site.py) (stdlib Python, no
-install). It exits non-zero when a landing is broken, against the repo tree
+copy of [`landing/check-site.py`](landing/check-site.py) at `.smoke/check-site.py`
+(stdlib Python, no install; a dot-dir, so the deploy gate never ships it) and
+run it from [`landing/smoke.yml`](landing/smoke.yml) on push and daily. It exits non-zero when a landing is broken, against the repo tree
 and the live site:
 
 | check | fails when |
@@ -100,7 +101,7 @@ and the live site:
 | `assets` | any homepage img/script/link/source asset 404s (repo: same-site files missing) |
 
 ```bash
-python3 check-site.py            # in a landing repo: repo tree + its canonical live URL
+python3 .smoke/check-site.py     # in a landing repo: repo tree + its canonical live URL
 python3 landing/fleet.py ../openpaper ../openmath   # fleet pass/fail table
 python3 -m unittest landing/test_check_site.py      # self-test (runs in CI)
 ```
