@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { filterPageErrors, type PageErrorPattern } from './errors.js';
-import { parseMediaCard, type MediaCardResult } from './media-card.js';
+import { parseMediaCard, type MediaCardOptions, type MediaCardResult } from './media-card.js';
 import { evaluateOverflow, type OverflowMeasurement } from './overflow.js';
 
 /* ------------------------------------------------------------------ */
@@ -10,7 +10,18 @@ import { evaluateOverflow, type OverflowMeasurement } from './overflow.js';
 export interface NoHorizontalOverflowOptions {
   /** Sub-pixel rounding allowance in px. Default 0 — the rule is strict. */
   tolerance?: number;
+  /** Most offending elements named in the failure message. Default 5. */
+  maxOffenders?: number;
+  /** Selector of the elements scanned for offenders. Default 'body *'. */
+  scope?: string;
 }
+
+/** expectNoHorizontalOverflow defaults. */
+export const DEFAULT_NO_HORIZONTAL_OVERFLOW_OPTIONS = Object.freeze({
+  tolerance: 0,
+  maxOffenders: 5,
+  scope: 'body *',
+});
 
 /**
  * Dawn NO STRETCH rule as a test: the document must not scroll horizontally.
@@ -22,8 +33,14 @@ export async function expectNoHorizontalOverflow(
   page: Page,
   options: NoHorizontalOverflowOptions = {},
 ): Promise<void> {
-  const tolerance = options.tolerance ?? 0;
-  const measurement = await page.evaluate((tol): OverflowMeasurement => {
+  const d = DEFAULT_NO_HORIZONTAL_OVERFLOW_OPTIONS;
+  const tolerance = options.tolerance ?? d.tolerance;
+  const args = {
+    tol: tolerance,
+    max: options.maxOffenders ?? d.maxOffenders,
+    scope: options.scope ?? d.scope,
+  };
+  const measurement = await page.evaluate(({ tol, max, scope }): OverflowMeasurement => {
     const innerWidth = window.innerWidth;
     const offenders: string[] = [];
     const describe = (el: Element): string => {
@@ -33,8 +50,8 @@ export async function expectNoHorizontalOverflow(
       if (classes.length > 0) text += `.${classes.join('.')}`;
       return text;
     };
-    for (const el of Array.from(document.querySelectorAll('body *'))) {
-      if (offenders.length >= 5) break;
+    for (const el of Array.from(document.querySelectorAll(scope))) {
+      if (offenders.length >= max) break;
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && rect.right > innerWidth + tol) {
         offenders.push(describe(el));
@@ -45,7 +62,7 @@ export async function expectNoHorizontalOverflow(
       innerWidth,
       offenders,
     };
-  }, tolerance);
+  }, args);
   const result = evaluateOverflow(measurement, tolerance);
   expect(result.ok, result.message).toBe(true);
 }
@@ -55,9 +72,14 @@ export async function expectNoHorizontalOverflow(
 /* ------------------------------------------------------------------ */
 
 export interface PageErrorOptions {
-  /** Console/page errors matching any pattern (substring or RegExp) don't count. */
+  /** Console/page errors matching any pattern (substring or RegExp) don't count. Default none. */
   ignore?: PageErrorPattern[];
 }
+
+/** watchPageErrors / expectNoPageErrors defaults: every error counts. */
+export const DEFAULT_PAGE_ERROR_OPTIONS = Object.freeze({
+  ignore: Object.freeze([]) as readonly PageErrorPattern[],
+});
 
 export interface PageErrorCollector {
   /** Live list of every error seen so far (unfiltered). */
@@ -86,7 +108,7 @@ export function watchPageErrors(page: Page, options: PageErrorOptions = {}): Pag
   return {
     errors,
     assertNone() {
-      const counted = filterPageErrors(errors, options.ignore);
+      const counted = filterPageErrors(errors, options.ignore ?? [...DEFAULT_PAGE_ERROR_OPTIONS.ignore]);
       expect(
         counted,
         `Expected no page errors, but ${counted.length} occurred:\n${counted.join('\n')}`,
@@ -160,9 +182,12 @@ async function reloadCurrentPage(page: Page): Promise<void> {
  * twitter:card. Pass a Playwright Page (its current HTML is read) or a raw
  * HTML string. Returns the parsed card for further assertions.
  */
-export async function expectMediaCard(input: Page | string): Promise<MediaCardResult> {
+export async function expectMediaCard(
+  input: Page | string,
+  options: MediaCardOptions = {},
+): Promise<MediaCardResult> {
   const html = typeof input === 'string' ? input : await input.content();
-  const result = parseMediaCard(html);
+  const result = parseMediaCard(html, options);
   expect(
     result.ok,
     `Link media card incomplete:\n${result.missing.map((m) => `- ${m}`).join('\n')}`,
@@ -185,10 +210,21 @@ export interface ThemeScopeOptions {
    * or switch) inside the scope. Default true.
    */
   requireControl?: boolean;
+  /** Selector of the control whose paint is checked (first match in the scope). */
+  controlSelector?: string;
+  /** Accent custom property read on the scope. Default '--color-accent'. */
+  accentVar?: string;
 }
 
+/** expectThemeScope defaults (`accent` has none: unset means "any resolved colour"). */
+export const DEFAULT_THEME_SCOPE_OPTIONS = Object.freeze({
+  requireControl: true,
+  controlSelector: 'button, input, select, textarea, [role="button"], [role="switch"]',
+  accentVar: '--color-accent',
+});
+
 export interface ThemeScopeResult {
-  /** Resolved `--color-accent` value on the scope element. */
+  /** Resolved accent token (`accentVar`, default `--color-accent`) on the scope element. */
   accent: string;
   /** Computed background of the first control in the scope, if any. */
   controlBackground: string | null;
@@ -216,8 +252,15 @@ export async function expectThemeScope(
   selector: string,
   options: ThemeScopeOptions = {},
 ): Promise<ThemeScopeResult> {
+  const d = DEFAULT_THEME_SCOPE_OPTIONS;
+  const accentVar = options.accentVar ?? d.accentVar;
   const probe = await page.evaluate(
-    (args: { selector: string; expectedAccent: string | null }): ThemeScopeProbe => {
+    (args: {
+      selector: string;
+      expectedAccent: string | null;
+      accentVar: string;
+      controlSelector: string;
+    }): ThemeScopeProbe => {
       const el = document.querySelector(args.selector);
       if (!el) {
         return {
@@ -229,7 +272,7 @@ export async function expectThemeScope(
           controlTag: null,
         };
       }
-      const accent = getComputedStyle(el).getPropertyValue('--color-accent').trim();
+      const accent = getComputedStyle(el).getPropertyValue(args.accentVar).trim();
       const probeEl = document.createElement('span');
       probeEl.style.display = 'none';
       document.body.appendChild(probeEl);
@@ -241,9 +284,7 @@ export async function expectThemeScope(
         expectedRgb = getComputedStyle(probeEl).color;
       }
       probeEl.remove();
-      const control = el.querySelector(
-        'button, input, select, textarea, [role="button"], [role="switch"]',
-      );
+      const control = el.querySelector(args.controlSelector);
       return {
         found: true,
         accent,
@@ -253,23 +294,28 @@ export async function expectThemeScope(
         controlTag: control ? control.tagName.toLowerCase() : null,
       };
     },
-    { selector, expectedAccent: options.accent ?? null },
+    {
+      selector,
+      expectedAccent: options.accent ?? null,
+      accentVar,
+      controlSelector: options.controlSelector ?? d.controlSelector,
+    },
   );
 
   expect(probe.found, `Theme scope "${selector}" not found on the page`).toBe(true);
   expect(
     probe.accent.length > 0,
-    `Theme scope "${selector}": --color-accent does not resolve (empty). ` +
+    `Theme scope "${selector}": ${accentVar} does not resolve (empty). ` +
       'The Astryx theme CSS is likely not loaded or not scoped.',
   ).toBe(true);
   if (options.accent) {
     expect(
       probe.accentRgb,
-      `Theme scope "${selector}": --color-accent resolves to ${probe.accent} ` +
+      `Theme scope "${selector}": ${accentVar} resolves to ${probe.accent} ` +
         `(${probe.accentRgb}), expected ${options.accent} (${probe.expectedRgb})`,
     ).toBe(probe.expectedRgb);
   }
-  if (options.requireControl ?? true) {
+  if (options.requireControl ?? d.requireControl) {
     expect(
       probe.controlBackground,
       `Theme scope "${selector}": no control found inside the scope to verify`,

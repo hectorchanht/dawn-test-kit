@@ -25,8 +25,21 @@ export interface MediaCardResult {
   values: MediaCardValues;
 }
 
-const REQUIRED_IMAGE_WIDTH = '1200';
-const REQUIRED_IMAGE_HEIGHT = '630';
+export interface MediaCardOptions {
+  /** Required `og:image:width`. Default 1200. */
+  width?: number;
+  /** Required `og:image:height`. Default 630. */
+  height?: number;
+  /** Require `twitter:card`. Default true. */
+  requireTwitterCard?: boolean;
+}
+
+/** parseMediaCard / expectMediaCard defaults (the 1200x630 card every platform renders). */
+export const DEFAULT_MEDIA_CARD_OPTIONS = Object.freeze({
+  width: 1200,
+  height: 630,
+  requireTwitterCard: true,
+});
 
 function readAttrs(tag: string): Map<string, string> {
   const attrs = new Map<string, string>();
@@ -64,7 +77,10 @@ function isAbsoluteHttpUrl(value: string): boolean {
  * Returns every failure at once so a broken page reports the full list,
  * not one missing tag per test run.
  */
-export function parseMediaCard(html: string): MediaCardResult {
+export function parseMediaCard(html: string, options: MediaCardOptions = {}): MediaCardResult {
+  const requiredWidth = String(options.width ?? DEFAULT_MEDIA_CARD_OPTIONS.width);
+  const requiredHeight = String(options.height ?? DEFAULT_MEDIA_CARD_OPTIONS.height);
+  const requireTwitterCard = options.requireTwitterCard ?? DEFAULT_MEDIA_CARD_OPTIONS.requireTwitterCard;
   const byKey = new Map<string, string>();
   for (const attrs of parseMetaTags(html)) {
     const key = attrs.get('property') ?? attrs.get('name');
@@ -92,17 +108,17 @@ export function parseMediaCard(html: string): MediaCardResult {
   } else if (!isAbsoluteHttpUrl(values.image)) {
     missing.push(`og:image must be an absolute http(s) URL, got "${values.image}"`);
   }
-  if (values.imageWidth !== REQUIRED_IMAGE_WIDTH) {
+  if (values.imageWidth !== requiredWidth) {
     missing.push(
-      `og:image:width must be ${REQUIRED_IMAGE_WIDTH}, got ${values.imageWidth ?? '(missing)'}`,
+      `og:image:width must be ${requiredWidth}, got ${values.imageWidth ?? '(missing)'}`,
     );
   }
-  if (values.imageHeight !== REQUIRED_IMAGE_HEIGHT) {
+  if (values.imageHeight !== requiredHeight) {
     missing.push(
-      `og:image:height must be ${REQUIRED_IMAGE_HEIGHT}, got ${values.imageHeight ?? '(missing)'}`,
+      `og:image:height must be ${requiredHeight}, got ${values.imageHeight ?? '(missing)'}`,
     );
   }
-  if (!values.twitterCard) missing.push('twitter:card is missing or empty');
+  if (requireTwitterCard && !values.twitterCard) missing.push('twitter:card is missing or empty');
 
   return { ok: missing.length === 0, missing, values };
 }

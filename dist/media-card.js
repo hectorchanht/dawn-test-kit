@@ -7,8 +7,12 @@
  * `expectMediaCard`; it has no Playwright dependency so it can be unit-tested
  * and reused against any served HTML string.
  */
-const REQUIRED_IMAGE_WIDTH = '1200';
-const REQUIRED_IMAGE_HEIGHT = '630';
+/** parseMediaCard / expectMediaCard defaults (the 1200x630 card every platform renders). */
+export const DEFAULT_MEDIA_CARD_OPTIONS = Object.freeze({
+    width: 1200,
+    height: 630,
+    requireTwitterCard: true,
+});
 function readAttrs(tag) {
     const attrs = new Map();
     const re = /([a-zA-Z:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -43,7 +47,10 @@ function isAbsoluteHttpUrl(value) {
  * Returns every failure at once so a broken page reports the full list,
  * not one missing tag per test run.
  */
-export function parseMediaCard(html) {
+export function parseMediaCard(html, options = {}) {
+    const requiredWidth = String(options.width ?? DEFAULT_MEDIA_CARD_OPTIONS.width);
+    const requiredHeight = String(options.height ?? DEFAULT_MEDIA_CARD_OPTIONS.height);
+    const requireTwitterCard = options.requireTwitterCard ?? DEFAULT_MEDIA_CARD_OPTIONS.requireTwitterCard;
     const byKey = new Map();
     for (const attrs of parseMetaTags(html)) {
         const key = attrs.get('property') ?? attrs.get('name');
@@ -72,13 +79,13 @@ export function parseMediaCard(html) {
     else if (!isAbsoluteHttpUrl(values.image)) {
         missing.push(`og:image must be an absolute http(s) URL, got "${values.image}"`);
     }
-    if (values.imageWidth !== REQUIRED_IMAGE_WIDTH) {
-        missing.push(`og:image:width must be ${REQUIRED_IMAGE_WIDTH}, got ${values.imageWidth ?? '(missing)'}`);
+    if (values.imageWidth !== requiredWidth) {
+        missing.push(`og:image:width must be ${requiredWidth}, got ${values.imageWidth ?? '(missing)'}`);
     }
-    if (values.imageHeight !== REQUIRED_IMAGE_HEIGHT) {
-        missing.push(`og:image:height must be ${REQUIRED_IMAGE_HEIGHT}, got ${values.imageHeight ?? '(missing)'}`);
+    if (values.imageHeight !== requiredHeight) {
+        missing.push(`og:image:height must be ${requiredHeight}, got ${values.imageHeight ?? '(missing)'}`);
     }
-    if (!values.twitterCard)
+    if (requireTwitterCard && !values.twitterCard)
         missing.push('twitter:card is missing or empty');
     return { ok: missing.length === 0, missing, values };
 }

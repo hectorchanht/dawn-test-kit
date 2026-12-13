@@ -66,3 +66,28 @@ describe('parseMediaCard', () => {
     expect(result.missing).toEqual(['twitter:card is missing or empty']);
   });
 });
+
+describe('parseMediaCard options (config surface, conv-458)', () => {
+  it('DEFAULT_MEDIA_CARD_OPTIONS is frozen and is what the parser enforces', async () => {
+    const { DEFAULT_MEDIA_CARD_OPTIONS: d } = await import('../src/media-card.js');
+    expect(Object.isFrozen(d)).toBe(true);
+    expect(d).toEqual({ width: 1200, height: 630, requireTwitterCard: true });
+    expect(parseMediaCard(GOOD).ok).toBe(true);
+    expect(parseMediaCard(GOOD, { ...d }).ok).toBe(true);
+  });
+
+  it('width/height override the required image size', () => {
+    const square = GOOD.replace('content="1200"', 'content="800"').replace('content="630"', 'content="800"');
+    expect(parseMediaCard(square).ok).toBe(false);
+    expect(parseMediaCard(square, { width: 800, height: 800 }).ok).toBe(true);
+    expect(parseMediaCard(GOOD, { width: 800, height: 800 }).missing).toContain(
+      'og:image:width must be 800, got 1200',
+    );
+  });
+
+  it('requireTwitterCard: false drops only the twitter:card requirement', () => {
+    const noTwitter = GOOD.replace(/<meta name="twitter:card"[^>]*>/, '');
+    expect(parseMediaCard(noTwitter).ok).toBe(false);
+    expect(parseMediaCard(noTwitter, { requireTwitterCard: false }).ok).toBe(true);
+  });
+});

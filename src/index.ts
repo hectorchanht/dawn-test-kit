@@ -1,4 +1,9 @@
-export { createConfig, DEFAULT_CONFIG_OPTIONS, type DawnTestKitConfigOptions } from './config.js';
+export {
+  createConfig,
+  DEFAULT_CONFIG_OPTIONS,
+  type DawnTestKitConfigOptions,
+  type ViewportSize,
+} from './config.js';
 export {
   checkConfigSurface,
   collectDtsExports,
@@ -11,6 +16,9 @@ export {
   type ConfigSurfaceResult,
 } from './config-surface.js';
 export {
+  DEFAULT_NO_HORIZONTAL_OVERFLOW_OPTIONS,
+  DEFAULT_PAGE_ERROR_OPTIONS,
+  DEFAULT_THEME_SCOPE_OPTIONS,
   expectMediaCard,
   expectNoHorizontalOverflow,
   expectNoPageErrors,
@@ -23,8 +31,10 @@ export {
   type ThemeScopeResult,
 } from './checks.js';
 export {
+  DEFAULT_MEDIA_CARD_OPTIONS,
   parseMediaCard,
   parseMetaTags,
+  type MediaCardOptions,
   type MediaCardResult,
   type MediaCardValues,
 } from './media-card.js';

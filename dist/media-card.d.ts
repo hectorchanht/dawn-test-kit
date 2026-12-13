@@ -22,6 +22,20 @@ export interface MediaCardResult {
     missing: string[];
     values: MediaCardValues;
 }
+export interface MediaCardOptions {
+    /** Required `og:image:width`. Default 1200. */
+    width?: number;
+    /** Required `og:image:height`. Default 630. */
+    height?: number;
+    /** Require `twitter:card`. Default true. */
+    requireTwitterCard?: boolean;
+}
+/** parseMediaCard / expectMediaCard defaults (the 1200x630 card every platform renders). */
+export declare const DEFAULT_MEDIA_CARD_OPTIONS: Readonly<{
+    width: 1200;
+    height: 630;
+    requireTwitterCard: true;
+}>;
 /** Extract every <meta> tag's attributes from an HTML string. */
 export declare function parseMetaTags(html: string): Map<string, string>[];
 /**
@@ -29,5 +43,5 @@ export declare function parseMetaTags(html: string): Map<string, string>[];
  * Returns every failure at once so a broken page reports the full list,
  * not one missing tag per test run.
  */
-export declare function parseMediaCard(html: string): MediaCardResult;
+export declare function parseMediaCard(html: string, options?: MediaCardOptions): MediaCardResult;
 //# sourceMappingURL=media-card.d.ts.map

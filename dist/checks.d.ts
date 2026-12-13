@@ -1,10 +1,20 @@
 import { type Page } from '@playwright/test';
 import { type PageErrorPattern } from './errors.js';
-import { type MediaCardResult } from './media-card.js';
+import { type MediaCardOptions, type MediaCardResult } from './media-card.js';
 export interface NoHorizontalOverflowOptions {
     /** Sub-pixel rounding allowance in px. Default 0 — the rule is strict. */
     tolerance?: number;
+    /** Most offending elements named in the failure message. Default 5. */
+    maxOffenders?: number;
+    /** Selector of the elements scanned for offenders. Default 'body *'. */
+    scope?: string;
 }
+/** expectNoHorizontalOverflow defaults. */
+export declare const DEFAULT_NO_HORIZONTAL_OVERFLOW_OPTIONS: Readonly<{
+    tolerance: 0;
+    maxOffenders: 5;
+    scope: "body *";
+}>;
 /**
  * Dawn NO STRETCH rule as a test: the document must not scroll horizontally.
  * Run it at the 360px project (createConfig's `mobile-360`) — a stretched or
@@ -13,9 +23,13 @@ export interface NoHorizontalOverflowOptions {
  */
 export declare function expectNoHorizontalOverflow(page: Page, options?: NoHorizontalOverflowOptions): Promise<void>;
 export interface PageErrorOptions {
-    /** Console/page errors matching any pattern (substring or RegExp) don't count. */
+    /** Console/page errors matching any pattern (substring or RegExp) don't count. Default none. */
     ignore?: PageErrorPattern[];
 }
+/** watchPageErrors / expectNoPageErrors defaults: every error counts. */
+export declare const DEFAULT_PAGE_ERROR_OPTIONS: Readonly<{
+    ignore: readonly PageErrorPattern[];
+}>;
 export interface PageErrorCollector {
     /** Live list of every error seen so far (unfiltered). */
     readonly errors: string[];
@@ -57,7 +71,7 @@ export declare function expectNoPageErrors(page: Page, options?: PageErrorOption
  * twitter:card. Pass a Playwright Page (its current HTML is read) or a raw
  * HTML string. Returns the parsed card for further assertions.
  */
-export declare function expectMediaCard(input: Page | string): Promise<MediaCardResult>;
+export declare function expectMediaCard(input: Page | string, options?: MediaCardOptions): Promise<MediaCardResult>;
 export interface ThemeScopeOptions {
     /**
      * Expected accent colour (any CSS colour). When given, the scope's
@@ -69,9 +83,19 @@ export interface ThemeScopeOptions {
      * or switch) inside the scope. Default true.
      */
     requireControl?: boolean;
+    /** Selector of the control whose paint is checked (first match in the scope). */
+    controlSelector?: string;
+    /** Accent custom property read on the scope. Default '--color-accent'. */
+    accentVar?: string;
 }
+/** expectThemeScope defaults (`accent` has none: unset means "any resolved colour"). */
+export declare const DEFAULT_THEME_SCOPE_OPTIONS: Readonly<{
+    requireControl: true;
+    controlSelector: "button, input, select, textarea, [role=\"button\"], [role=\"switch\"]";
+    accentVar: "--color-accent";
+}>;
 export interface ThemeScopeResult {
-    /** Resolved `--color-accent` value on the scope element. */
+    /** Resolved accent token (`accentVar`, default `--color-accent`) on the scope element. */
     accent: string;
     /** Computed background of the first control in the scope, if any. */
     controlBackground: string | null;

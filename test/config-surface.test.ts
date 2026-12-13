@@ -152,3 +152,16 @@ describe('checkConfigSurface on built package dirs', () => {
     expect(run(bad)).toBe(1);
   });
 });
+
+// Seam: this package eats its own guard. A new DEFAULT_*_OPTIONS key the
+// README does not name turns `npm test` red, not only `prepublishOnly`.
+describe('test-kit itself passes dawn-config-surface', () => {
+  it('checkConfigSurface(repo root) is OK', async () => {
+    const { checkConfigSurface } = await import('../src/config-surface.js');
+    const { fileURLToPath } = await import('node:url');
+    const root = fileURLToPath(new URL('..', import.meta.url));
+    const result = await checkConfigSurface(root);
+    expect(result.problems ?? [], JSON.stringify(result)).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+});

@@ -163,3 +163,52 @@ test.describe('expectNoPageErrors — no-flow overload and ignore', () => {
     await expect(expectNoPageErrors(page)).rejects.toThrow(/navigate first/);
   });
 });
+
+// conv-458 config surface: every new option is proven to change behaviour in
+// a real browser, both ways.
+test.describe('options — overflow scope / maxOffenders', () => {
+  test('default names the offending element', async ({ page }) => {
+    await page.goto('/overflow.html');
+    await expect(expectNoHorizontalOverflow(page)).rejects.toThrow(/Offending elements: .*div\.wide-banner/);
+  });
+
+  test('maxOffenders: 0 still FAILS but names no element', async ({ page }) => {
+    await page.goto('/overflow.html');
+    const err = await expectNoHorizontalOverflow(page, { maxOffenders: 0 }).catch((e: Error) => e);
+    expect(String(err)).toMatch(/Horizontal overflow/);
+    expect(String(err)).not.toMatch(/Offending elements/);
+  });
+
+  test('scope narrows the offender scan (still FAILS on scrollWidth)', async ({ page }) => {
+    await page.goto('/overflow.html');
+    const err = await expectNoHorizontalOverflow(page, { scope: 'h1' }).catch((e: Error) => e);
+    expect(String(err)).toMatch(/Horizontal overflow/);
+    expect(String(err)).not.toMatch(/wide-banner/);
+  });
+});
+
+test.describe('options — theme scope accentVar / controlSelector', () => {
+  test('accentVar names the token read and FAILS when it is unset', async ({ page }) => {
+    await page.goto('/good.html');
+    await expect(
+      expectThemeScope(page, '[data-astryx-theme]', { accentVar: '--color-nope' }),
+    ).rejects.toThrow(/--color-nope does not resolve/);
+  });
+
+  test('controlSelector picks the control; one that matches nothing FAILS', async ({ page }) => {
+    await page.goto('/good.html');
+    await expectThemeScope(page, '[data-astryx-theme]', { controlSelector: '.cta' });
+    await expect(
+      expectThemeScope(page, '[data-astryx-theme]', { controlSelector: 'a[href]' }),
+    ).rejects.toThrow(/no control found inside the scope/);
+  });
+});
+
+test.describe('options — media card through the Page helper', () => {
+  test('width/height pass through; a 800x800 requirement FAILS the 1200x630 page', async ({ page }) => {
+    await page.goto('/good.html');
+    await expect(expectMediaCard(page, { width: 800, height: 800 })).rejects.toThrow(
+      /og:image:width must be 800/,
+    );
+  });
+});

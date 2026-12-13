@@ -23,7 +23,14 @@ const PUBLIC_API = [
   'parseMetaTags',
   'watchPageErrors',
 ].sort();
-const PUBLIC_DEFAULTS = ['DEFAULT_CONFIG_OPTIONS', 'DEFAULT_CONFIG_SURFACE_OPTIONS'];
+const PUBLIC_DEFAULTS = [
+  'DEFAULT_CONFIG_OPTIONS',
+  'DEFAULT_CONFIG_SURFACE_OPTIONS',
+  'DEFAULT_MEDIA_CARD_OPTIONS',
+  'DEFAULT_NO_HORIZONTAL_OVERFLOW_OPTIONS',
+  'DEFAULT_PAGE_ERROR_OPTIONS',
+  'DEFAULT_THEME_SCOPE_OPTIONS',
+];
 
 describe('public API', () => {
   it('src/index.ts exports exactly the public API, all functions', () => {

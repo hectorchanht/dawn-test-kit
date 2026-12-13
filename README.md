@@ -75,29 +75,64 @@ tooling: `parseMediaCard(html)`, `parseMetaTags(html)`,
 `evaluateOverflow(measurement)`, `filterPageErrors(errors, ignore)`,
 `isIgnoredError(text, ignore)`.
 
-Options worth knowing:
-
-- `expectNoHorizontalOverflow(page, { tolerance })` — sub-pixel rounding
-  allowance in px (default 0; the rule is strict).
-- `expectNoPageErrors(page, flow, { ignore })` / `watchPageErrors(page, { ignore })`
-  — ignore console/page errors matching a substring or RegExp.
-- `expectThemeScope(page, selector, { requireControl: false })` — skip the
-  painted-control requirement for scopes with no controls yet.
-
 ## Options
 
-Every default is exported as a frozen object, so callers read and spread it
-instead of re-typing magic numbers.
+Every option is additive: leave it unset and the check behaves exactly as
+before. Every default is exported as a frozen `DEFAULT_*_OPTIONS` object that
+the code itself reads, so callers read and spread it instead of re-typing
+magic numbers (`{ ...DEFAULT_THEME_SCOPE_OPTIONS, accentVar: '--brand' }`).
 
 `createConfig(options)` — defaults in `DEFAULT_CONFIG_OPTIONS`:
 
-| option | default | notes |
+| option | default | why |
 |---|---|---|
 | `testDir` | `'./e2e'` | directory Playwright scans for specs |
 | `timeout` | `30000` | per-test timeout, ms |
+| `expectTimeout` | `5000` | `expect()` timeout, ms — long enough for hydration, short enough to fail fast |
 | `retries` | `0` | a red test means a real look, not a re-roll |
-| `baseURL` | `process.env.BASE_URL` | |
+| `reporter` | `[['list']]` | readable in a terminal and in CI logs; pass `[['html']]` etc. to change |
+| `use` | `{ trace: 'on-first-retry', screenshot: 'only-on-failure' }` | merged over the defaults (a key you pass wins); a flake leaves evidence |
+| `mobileDevice` | `'Pixel 7'` | device preset of the `mobile-360` project (user agent, touch, DPR) |
+| `mobileViewport` | `{ width: 360, height: 800 }` | the fleet's narrowest phone width — where NO STRETCH is pinned |
+| `desktopDevice` | `'Desktop Chrome'` | device preset of the `desktop` project |
+| `desktopViewport` | `{ width: 1280, height: 800 }` | a standard laptop viewport |
+| `projects` | — (the `mobile-360` + `desktop` pair) | replaces the generated pair entirely when set |
+| `baseURL` | `process.env.BASE_URL` | beats `use.baseURL` |
 | `webServer` | — | Playwright webServer block, passed through |
+
+An unknown device name throws at config time instead of silently running on
+Playwright's defaults.
+
+`expectNoHorizontalOverflow(page, options)` — defaults in `DEFAULT_NO_HORIZONTAL_OVERFLOW_OPTIONS`:
+
+| option | default | why |
+|---|---|---|
+| `tolerance` | `0` | sub-pixel rounding allowance in px; the rule itself is strict |
+| `maxOffenders` | `5` | most elements named in the failure message (`0` = name none) |
+| `scope` | `'body *'` | selector of the elements scanned for offenders; pass/fail is still decided by document `scrollWidth` |
+
+`expectNoPageErrors(page, flow?, options)` / `watchPageErrors(page, options)` — defaults in `DEFAULT_PAGE_ERROR_OPTIONS`:
+
+| option | default | why |
+|---|---|---|
+| `ignore` | `[]` | console/page errors matching any substring or RegExp don't count; by default every error counts |
+
+`expectMediaCard(page or html, options)` / `parseMediaCard(html, options)` — defaults in `DEFAULT_MEDIA_CARD_OPTIONS`:
+
+| option | default | why |
+|---|---|---|
+| `width` | `1200` | required `og:image:width` — the card size every platform renders large |
+| `height` | `630` | required `og:image:height` |
+| `requireTwitterCard` | `true` | `twitter:card` is part of the LINK MEDIA CARD rule; turn off only for a non-social surface |
+
+`expectThemeScope(page, selector, options)` — defaults in `DEFAULT_THEME_SCOPE_OPTIONS`:
+
+| option | default | why |
+|---|---|---|
+| `accent` | — | expected accent colour (any CSS colour, compared as RGB); unset = any resolved value passes |
+| `accentVar` | `'--color-accent'` | the Astryx accent token read on the scope |
+| `requireControl` | `true` | a scope must hold a painted control; `false` for scopes with no controls yet |
+| `controlSelector` | `'button, input, select, textarea, [role="button"], [role="switch"]'` | the first match inside the scope is the control whose paint is checked |
 
 ## Config-surface release guard (`dawn-config-surface`)
 
