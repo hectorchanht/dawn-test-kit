@@ -3,10 +3,11 @@
 // never hidden constants. Checked from the BUILT package (what npm ships):
 //   1. its type entry (.d.ts, followed through re-exports) exports at least one
 //      options type (a PascalCase name ending in Options / Config / Settings / Props);
-//   2. its runtime entry exports at least one defaults object
-//      (DEFAULT_* or defaults*), so callers can read and spread the defaults;
+//   2. its runtime entry exports at least one option-defaults object
+//      (DEFAULT_*_OPTIONS / _CONFIG / _SETTINGS / _PROPS or defaults*), so
+//      callers can read and spread the defaults;
 //   3. its README has an Options / Configuration / Settings heading and names
-//      every key of every exported defaults object in backticks.
+//      every key of every option-defaults object in backticks.
 // A lib with genuinely nothing to configure opts out explicitly, with a reason:
 //   package.json  "dawn": { "configSurface": "none — <why>" }
 // No dependencies: this module must stay importable without @playwright/test.
@@ -19,6 +20,12 @@ export interface ConfigSurfaceOptions {
   optionsTypePattern?: RegExp;
   /** Export names that count as a defaults value. */
   defaultsPattern?: RegExp;
+  /**
+   * Defaults exports that hold OPTION defaults (as opposed to data tables such
+   * as DEFAULT_LANG_NAMES): at least one is required, and each of its keys must
+   * be documented in the README.
+   */
+  optionDefaultsPattern?: RegExp;
   /** README heading that must introduce the options. */
   readmeHeadingPattern?: RegExp;
   /** Require every key of every defaults object to appear in the README as `key`. */
@@ -30,6 +37,7 @@ export interface ConfigSurfaceOptions {
 export const DEFAULT_CONFIG_SURFACE_OPTIONS: Readonly<Required<ConfigSurfaceOptions>> = Object.freeze({
   optionsTypePattern: /^[A-Z][A-Za-z0-9]*(Options|Config|Settings|Props)$/,
   defaultsPattern: /^(DEFAULT_[A-Z0-9_]+|defaults?([A-Z][A-Za-z0-9]*)?)$/,
+  optionDefaultsPattern: /^(DEFAULT_[A-Z0-9_]*(OPTIONS|CONFIG|SETTINGS|PROPS)|defaults?([A-Z][A-Za-z0-9]*)?)$/,
   readmeHeadingPattern: /^#{1,6}[^\n]*\b(Options|Configuration|Config|Settings)\b/im,
   requireReadmeKeys: true,
   optOutMinReason: 12,
@@ -89,9 +97,9 @@ export function evaluateConfigSurface(
   const defaults = Object.keys(input.runtime)
     .filter((n) => o.defaultsPattern.test(n) && typeof input.runtime[n] === 'object' && input.runtime[n] !== null)
     .sort();
-  const defaultObjects = defaults.filter((n) => isPlainObject(input.runtime[n]));
+  const defaultObjects = defaults.filter((n) => o.optionDefaultsPattern.test(n) && isPlainObject(input.runtime[n]));
   if (defaultObjects.length === 0)
-    problems.push(`no exported defaults object (a runtime export named like DEFAULT_OPTIONS whose value is a plain object)`);
+    problems.push(`no exported option-defaults object (a runtime export named like DEFAULT_FOO_OPTIONS whose value is a plain object, matching ${o.optionDefaultsPattern})`);
 
   if (!input.readme) problems.push('no README.md in the package');
   else {

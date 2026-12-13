@@ -108,10 +108,12 @@ npm ships) and exits 1 unless:
 
 1. the type entry (`.d.ts`, followed through re-exports) exports an options
    type — a PascalCase name ending in `Options` / `Config` / `Settings` / `Props`;
-2. the runtime entry exports a defaults object — `DEFAULT_*` or `defaults*`,
-   a plain object (frozen is best);
+2. the runtime entry exports an option-defaults object — `DEFAULT_*_OPTIONS`
+   (or `_CONFIG` / `_SETTINGS` / `_PROPS`, or `defaults*`), a plain object
+   (frozen is best); data tables such as `DEFAULT_LANG_NAMES` count as
+   defaults but are not key-checked;
 3. the README has an `Options` / `Configuration` / `Settings` heading and names
-   every key of every exported defaults object in backticks.
+   every key of every option-defaults object in backticks.
 
 A lib with genuinely nothing to configure opts out in `package.json`, with a
 reason: `"dawn": { "configSurface": "none — CSS tokens only, set via custom properties" }`.
@@ -135,6 +137,7 @@ Options — defaults in `DEFAULT_CONFIG_SURFACE_OPTIONS`:
 |---|---|
 | `optionsTypePattern` | a PascalCase name ending in `Options` / `Config` / `Settings` / `Props` |
 | `defaultsPattern` | `DEFAULT_*`, `defaults`, `defaultsFoo` |
+| `optionDefaultsPattern` | `DEFAULT_*_OPTIONS` / `_CONFIG` / `_SETTINGS` / `_PROPS`, `defaults*` |
 | `readmeHeadingPattern` | an Options / Configuration / Config / Settings heading |
 | `requireReadmeKeys` | `true` |
 | `optOutMinReason` | `12` chars |

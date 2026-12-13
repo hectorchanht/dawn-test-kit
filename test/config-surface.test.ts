@@ -38,10 +38,19 @@ describe('evaluateConfigSurface (pure)', () => {
     expect(r.optionsTypes).toEqual([]);
   });
 
-  it('fails with no exported defaults object (arrays and primitives do not count)', () => {
-    const r = evaluateConfigSurface({ ...good(), runtime: { speak: () => {}, DEFAULT_LANGS: ['en'], DEFAULT_RATE: 1 } });
+  it('fails with no exported option-defaults object (arrays, primitives and data tables do not count)', () => {
+    const r = evaluateConfigSurface({
+      ...good(),
+      runtime: { speak: () => {}, DEFAULT_LANGS: ['en'], DEFAULT_RATE: 1, DEFAULT_LANG_NAMES: { 'zh-HK': '粵' } },
+    });
     expect(r.ok).toBe(false);
-    expect(r.problems.join()).toMatch(/no exported defaults object/);
+    expect(r.problems.join()).toMatch(/no exported option-defaults object/);
+  });
+
+  it('does not demand README docs for data-table defaults next to option defaults', () => {
+    const r = evaluateConfigSurface({ ...good(), runtime: { ...good().runtime, DEFAULT_LANG_NAMES: { 'zh-HK': '粵', 'ja-JP': '日' } } });
+    expect(r.ok).toBe(true);
+    expect(r.defaults).toEqual(['DEFAULT_LANG_NAMES', 'DEFAULT_SPEAK_OPTIONS']);
   });
 
   it('fails when the README has no Options heading', () => {

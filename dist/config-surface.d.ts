@@ -3,6 +3,12 @@ export interface ConfigSurfaceOptions {
     optionsTypePattern?: RegExp;
     /** Export names that count as a defaults value. */
     defaultsPattern?: RegExp;
+    /**
+     * Defaults exports that hold OPTION defaults (as opposed to data tables such
+     * as DEFAULT_LANG_NAMES): at least one is required, and each of its keys must
+     * be documented in the README.
+     */
+    optionDefaultsPattern?: RegExp;
     /** README heading that must introduce the options. */
     readmeHeadingPattern?: RegExp;
     /** Require every key of every defaults object to appear in the README as `key`. */
