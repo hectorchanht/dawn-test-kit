@@ -36,8 +36,8 @@ export interface ConfigSurfaceOptions {
 
 export const DEFAULT_CONFIG_SURFACE_OPTIONS: Readonly<Required<ConfigSurfaceOptions>> = Object.freeze({
   optionsTypePattern: /^[A-Z][A-Za-z0-9]*(Options|Config|Settings|Props)$/,
-  defaultsPattern: /^(DEFAULT_[A-Z0-9_]+|defaults?([A-Z][A-Za-z0-9]*)?)$/,
-  optionDefaultsPattern: /^(DEFAULT_[A-Z0-9_]*(OPTIONS|CONFIG|SETTINGS|PROPS)|defaults?([A-Z][A-Za-z0-9]*)?)$/,
+  defaultsPattern: /^(DEFAULT_[A-Z0-9_]+|defaults|defaults?[A-Z][A-Za-z0-9]*)$/,
+  optionDefaultsPattern: /^(DEFAULT_[A-Z0-9_]*(OPTIONS|CONFIG|SETTINGS|PROPS)|defaults|defaults?[A-Z][A-Za-z0-9]*)$/,
   readmeHeadingPattern: /^#{1,6}[^\n]*\b(Options|Configuration|Config|Settings)\b/im,
   requireReadmeKeys: true,
   optOutMinReason: 12,

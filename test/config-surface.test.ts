@@ -47,6 +47,14 @@ describe('evaluateConfigSurface (pure)', () => {
     expect(r.problems.join()).toMatch(/no exported option-defaults object/);
   });
 
+  it('never counts the ESM `default` export as defaults', () => {
+    const r = evaluateConfigSurface({ ...good(), runtime: { default: { principle: 'x' } } });
+    expect(r.defaults).toEqual([]);
+    expect(r.problems.join()).toMatch(/no exported option-defaults object/);
+    const ok = evaluateConfigSurface({ ...good(), runtime: { defaultOptions: { rate: 1, pitch: 1 } } });
+    expect(ok.ok).toBe(true);
+  });
+
   it('does not demand README docs for data-table defaults next to option defaults', () => {
     const r = evaluateConfigSurface({ ...good(), runtime: { ...good().runtime, DEFAULT_LANG_NAMES: { 'zh-HK': '粵', 'ja-JP': '日' } } });
     expect(r.ok).toBe(true);
