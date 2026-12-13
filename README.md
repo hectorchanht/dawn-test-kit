@@ -84,6 +84,68 @@ Options worth knowing:
 - `expectThemeScope(page, selector, { requireControl: false })` — skip the
   painted-control requirement for scopes with no controls yet.
 
+## Options
+
+Every default is exported as a frozen object, so callers read and spread it
+instead of re-typing magic numbers.
+
+`createConfig(options)` — defaults in `DEFAULT_CONFIG_OPTIONS`:
+
+| option | default | notes |
+|---|---|---|
+| `testDir` | `'./e2e'` | directory Playwright scans for specs |
+| `timeout` | `30000` | per-test timeout, ms |
+| `retries` | `0` | a red test means a real look, not a re-roll |
+| `baseURL` | `process.env.BASE_URL` | |
+| `webServer` | — | Playwright webServer block, passed through |
+
+## Config-surface release guard (`dawn-config-surface`)
+
+The CONFIG-SURFACE rule (Playbook §E, conv-458): a published `@dawn-studio/*`
+lib exposes its behaviour as options with exported defaults, documented in its
+README — never hidden constants. The guard checks the **built** package (what
+npm ships) and exits 1 unless:
+
+1. the type entry (`.d.ts`, followed through re-exports) exports an options
+   type — a PascalCase name ending in `Options` / `Config` / `Settings` / `Props`;
+2. the runtime entry exports a defaults object — `DEFAULT_*` or `defaults*`,
+   a plain object (frozen is best);
+3. the README has an `Options` / `Configuration` / `Settings` heading and names
+   every key of every exported defaults object in backticks.
+
+A lib with genuinely nothing to configure opts out in `package.json`, with a
+reason: `"dawn": { "configSurface": "none — CSS tokens only, set via custom properties" }`.
+
+Wire it into the lib's release path so nothing publishes without it:
+
+```jsonc
+// package.json of a @dawn-studio lib
+"scripts": {
+  "prepublishOnly": "npm run build && npm test && dawn-config-surface ."
+},
+"devDependencies": { "@dawn-studio/test-kit": "^0.2.0" }
+```
+
+`@playwright/test` is an optional peer: the guard needs no Playwright. Import
+it without the e2e helpers via `@dawn-studio/test-kit/config-surface`
+(`checkConfigSurface(dir)`, pure `evaluateConfigSurface(input)`).
+Options — defaults in `DEFAULT_CONFIG_SURFACE_OPTIONS`:
+
+| option | default |
+|---|---|
+| `optionsTypePattern` | a PascalCase name ending in `Options` / `Config` / `Settings` / `Props` |
+| `defaultsPattern` | `DEFAULT_*`, `defaults`, `defaultsFoo` |
+| `readmeHeadingPattern` | an Options / Configuration / Config / Settings heading |
+| `requireReadmeKeys` | `true` |
+| `optOutMinReason` | `12` chars |
+
+New-lib release checklist (config surface):
+
+- [ ] options type exported for every configurable entry point
+- [ ] defaults exported as a frozen `DEFAULT_*` object and used by the code (no second copy of a literal)
+- [ ] README `## Options` table names every key, its default and why
+- [ ] `dawn-config-surface .` in `prepublishOnly` (or an explicit opt-out with reason)
+
 ## Landing smoke check (`landing/`)
 
 Static Dawn landings (`<name>.dawnstudio.app`) carry a byte-identical vendored

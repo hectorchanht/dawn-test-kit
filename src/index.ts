@@ -1,4 +1,15 @@
-export { createConfig, type DawnTestKitConfigOptions } from './config.js';
+export { createConfig, DEFAULT_CONFIG_OPTIONS, type DawnTestKitConfigOptions } from './config.js';
+export {
+  checkConfigSurface,
+  collectDtsExports,
+  DEFAULT_CONFIG_SURFACE_OPTIONS,
+  evaluateConfigSurface,
+  formatConfigSurface,
+  packageEntries,
+  type ConfigSurfaceInput,
+  type ConfigSurfaceOptions,
+  type ConfigSurfaceResult,
+} from './config-surface.js';
 export {
   expectMediaCard,
   expectNoHorizontalOverflow,

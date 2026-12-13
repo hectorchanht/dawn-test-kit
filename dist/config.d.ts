@@ -14,6 +14,12 @@ export interface DawnTestKitConfigOptions {
     /** Retries. Default 0 — the fleet standard is a red test means a real look, not a re-roll. */
     retries?: number;
 }
+/** createConfig's defaults, exported so callers can read and spread them. */
+export declare const DEFAULT_CONFIG_OPTIONS: Readonly<{
+    testDir: "./e2e";
+    timeout: 30000;
+    retries: 0;
+}>;
 /**
  * The Dawn fleet Playwright config. Two projects, always:
  * - `mobile-360` — 360px wide, the fleet's narrowest phone width and the

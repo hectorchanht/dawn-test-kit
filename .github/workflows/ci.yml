@@ -28,6 +28,7 @@ jobs:
       - run: npm ci
       - run: npm run check:dist # committed dist/ == fresh build of src/ (G4)
       - run: npm test
+      - run: node dist/config-surface-cli.js . # dogfood the CONFIG-SURFACE guard (conv-458)
 
   e2e:
     # Self-test: every Page-facing check passes on a good fixture and FAILS on

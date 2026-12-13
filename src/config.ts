@@ -16,6 +16,13 @@ export interface DawnTestKitConfigOptions {
   retries?: number;
 }
 
+/** createConfig's defaults, exported so callers can read and spread them. */
+export const DEFAULT_CONFIG_OPTIONS = Object.freeze({
+  testDir: './e2e',
+  timeout: 30_000,
+  retries: 0,
+});
+
 /**
  * The Dawn fleet Playwright config. Two projects, always:
  * - `mobile-360` — 360px wide, the fleet's narrowest phone width and the
@@ -25,10 +32,10 @@ export interface DawnTestKitConfigOptions {
  */
 export function createConfig(options: DawnTestKitConfigOptions = {}): PlaywrightTestConfig {
   return defineConfig({
-    testDir: options.testDir ?? './e2e',
-    timeout: options.timeout ?? 30_000,
+    testDir: options.testDir ?? DEFAULT_CONFIG_OPTIONS.testDir,
+    timeout: options.timeout ?? DEFAULT_CONFIG_OPTIONS.timeout,
     expect: { timeout: 5_000 },
-    retries: options.retries ?? 0,
+    retries: options.retries ?? DEFAULT_CONFIG_OPTIONS.retries,
     reporter: [['list']],
     use: {
       baseURL: options.baseURL ?? process.env.BASE_URL,
