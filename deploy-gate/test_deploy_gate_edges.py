@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 import test_deploy_gate as base  # puts deploy-gate/ on sys.path; module import so its cases are not re-collected
 import deploy_gate
@@ -222,6 +223,22 @@ class ProbeMain(unittest.TestCase):
     def test_empty_product_list_is_not_green(self):
         # BUG: products.json changing shape / going empty disarms the probe silently.
         self.assertNotEqual(self.run_main([])[0], 0)
+
+    @unittest.expectedFailure
+    def test_one_dropped_connection_does_not_hide_a_later_leak(self):
+        # BUG: probe() stops at the first network error, so one blip on .git/HEAD
+        # leaves the other 15 paths unasked: a served .env is reported as merely
+        # "unreachable", which exits 0.
+        real = live_probe.urllib.request.urlopen
+
+        def flaky(req, timeout=None):
+            if req.full_url.endswith("/.git/HEAD"):
+                raise ConnectionResetError("blip")
+            return real(req, timeout=timeout)
+
+        with serve({"/.env": (200, "text/plain", b"K=1")}) as (url, _), \
+                mock.patch.object(live_probe.urllib.request, "urlopen", flaky):
+            self.assertEqual(live_probe.probe(url)["leaks"], [".env"])
 
     def test_products_object_shape_skips_unusable_entries(self):
         with tempfile.TemporaryDirectory() as d:

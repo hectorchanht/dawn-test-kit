@@ -13,10 +13,12 @@ import json
 import os
 import shutil
 import struct
+import subprocess
 import tempfile
 import threading
 import unittest
 import zlib
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("check_site", os.path.join(HERE, "check-site.py"))
@@ -251,6 +253,25 @@ class AssetRefsTest(unittest.TestCase):
         doc = "<script>el.innerHTML = '<img src=\"img/' + n + '.png\">'</script><img src=\"a.png\">"
         self.assertEqual(cs.asset_refs(doc), ["a.png"])
 
+    @unittest.expectedFailure
+    def test_srcset_url_containing_commas_is_one_asset(self):
+        # BUG: srcset is split on every comma. A comma with no space after it is part
+        # of the URL (image CDNs: /w_300,h_200/), so a healthy image is reported as
+        # two broken assets.
+        doc = '<img srcset="/w_300,h_200/a.png 1x, /w_600,h_400/a.png 2x">'
+        self.assertEqual(cs.asset_refs(doc), ["/w_300,h_200/a.png", "/w_600,h_400/a.png"])
+
+
+class VisibleTextTest(unittest.TestCase):
+    """--min-text / goal / roadmap read this: hidden copy must not count."""
+
+    def test_only_what_a_visitor_reads_counts(self):
+        doc = """<head><title>END GOAL</title></head><!-- Roadmap --><body>
+          <style>.a{}</style><script>var x = "Roadmap"</script><noscript>no js</noscript>
+          <template>tpl</template><svg><text>pic</text></svg>
+          <p>Fish &amp;   <b>chips</b></p></body>"""
+        self.assertEqual(cs.visible_text(doc), "Fish & chips")
+
 
 class RepoMappingTest(Base):
     """check_repo maps URLs to files: a wrong mapping hides or invents breakage."""
@@ -414,6 +435,23 @@ class FleetTest(unittest.TestCase):
             self.assertEqual([(r["repo"], r["exit"]) for r in json.load(f)], [("a", 0)])
         with open(m, encoding="utf-8") as f:
             self.assertIn("**1/1 PASS**", f.read())
+
+    @unittest.expectedFailure
+    def test_one_hung_landing_does_not_lose_the_whole_report(self):
+        # BUG: run_one lets subprocess.TimeoutExpired escape, so a single landing over
+        # the 300s limit aborts the run: no table, no --json / --md, for any repo.
+        hung, fine = self.repo("hung", ""), self.reporter("fine", True)
+        real = fleet.subprocess.run
+
+        def fake(cmd, **kw):
+            if hung in cmd:
+                raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+            return real(cmd, **kw)
+
+        with mock.patch.object(fleet.subprocess, "run", fake):
+            code, out = self.main(hung, fine)
+        self.assertEqual(code, 1)
+        self.assertIn("**1/2 PASS**", out)
 
 
 CHROME = cs.find_chrome() if os.environ.get("CHECK_SITE_CHROME", "") != "none" else None
