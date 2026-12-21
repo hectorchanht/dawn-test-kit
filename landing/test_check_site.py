@@ -9,6 +9,7 @@ import functools
 import http.server
 import importlib.util
 import io
+import json
 import os
 import shutil
 import struct
@@ -207,6 +208,212 @@ class ImageSizeTest(unittest.TestCase):
 
     def test_garbage(self):
         self.assertIsNone(cs.image_size(b"<html>not an image</html>"))
+
+
+# Coverage burn 2026-12-21 (kept in this file because ci.yml runs it by path).
+# @unittest.expectedFailure = a KNOWN BUG, pinned: the body states the correct
+# behaviour and the run goes red the day it is fixed - then drop the decorator.
+
+class WebpSizeTest(unittest.TestCase):
+    """og.webp covers: each WebP flavour stores its size differently."""
+
+    @staticmethod
+    def riff(kind, payload):
+        return b"RIFF\x00\x00\x00\x00WEBP" + kind + struct.pack("<I", len(payload)) + payload
+
+    def test_vp8x(self):
+        body = b"\x00" * 4 + (1199).to_bytes(3, "little") + (629).to_bytes(3, "little")
+        self.assertEqual(cs.image_size(self.riff(b"VP8X", body)), (1200, 630))
+
+    def test_vp8_lossy_masks_the_scale_bits(self):
+        body = b"\x00\x00\x00\x9d\x01\x2a" + struct.pack("<HH", 1200 | 0x4000, 630 | 0x8000)
+        self.assertEqual(cs.image_size(self.riff(b"VP8 ", body)), (1200, 630))
+
+    def test_vp8l_lossless(self):
+        body = b"\x2f" + (1199 | (629 << 14)).to_bytes(4, "little")
+        self.assertEqual(cs.image_size(self.riff(b"VP8L", body)), (1200, 630))
+
+
+class AssetRefsTest(unittest.TestCase):
+    def test_collects_every_kind_once_and_skips_non_assets(self):
+        doc = """<link rel="canonical" href="https://x/"><link rel="alternate" href="feed.xml">
+          <link rel="icon" href="i.png"><link rel="preload" href="f.woff2"><script src="a.js"></script>
+          <img src="a.png" srcset="a.png 1x, b.png 2x"><video poster="p.jpg" src="v.mp4"></video>
+          <img src="data:image/png;base64,AA"><img src="{{ hero }}"><!-- <img src="old.png"> -->
+          <a href="page.html">x</a>"""
+        self.assertCountEqual(cs.asset_refs(doc),
+                              ["i.png", "f.woff2", "a.js", "a.png", "b.png", "p.jpg", "v.mp4"])
+
+    @unittest.expectedFailure
+    def test_markup_inside_an_inline_script_string_is_not_an_asset(self):
+        # BUG: iter_tags strips comments but not <script> bodies, so a JS template
+        # string is reported as a broken asset and fails a healthy landing.
+        doc = "<script>el.innerHTML = '<img src=\"img/' + n + '.png\">'</script><img src=\"a.png\">"
+        self.assertEqual(cs.asset_refs(doc), ["a.png"])
+
+
+class RepoMappingTest(Base):
+    """check_repo maps URLs to files: a wrong mapping hides or invents breakage."""
+
+    def setUp(self):
+        super().setUp()
+        self.d = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+        super().tearDown()
+
+    def build(self, sub="", **kw):
+        root = os.path.join(self.d, sub)
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, "index.html"), "w", encoding="utf-8") as f:
+            f.write(page("https://x.example/", **kw))
+        with open(os.path.join(root, "og.png"), "wb") as f:
+            f.write(png(1200, 630))
+        with open(os.path.join(root, "my style.css"), "w") as f:
+            f.write("body{}")
+
+    def check(self):
+        return run(["--repo", self.d, "--no-live"])
+
+    def test_same_host_absolute_quoted_and_query_refs_resolve(self):
+        self.build(asset="https://x.example/my%20style.css?v=2")
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+
+    def test_same_host_absolute_missing_file_fails(self):
+        self.build(asset="https://x.example/nope.css")
+        self.assertEqual(failed_checks(self.check()[1]), {"assets"})
+
+    def test_other_host_assets_are_out_of_scope(self):
+        self.build(asset="https://cdn.example/lib.css")
+        self.assertEqual(self.check()[0], 0)
+
+    def test_og_image_on_another_host_fails(self):
+        self.build(asset="my%20style.css", og="og.png")
+        index = os.path.join(self.d, "index.html")
+        with open(index, encoding="utf-8") as f:
+            doc = f.read()
+        with open(index, "w", encoding="utf-8") as f:
+            f.write(doc.replace("https://x.example/og.png", "https://other.example/og.png"))
+        code, out = self.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(failed_checks(out), {"og"})
+        self.assertIn("not on this site's host", out)
+
+    def test_site_subdirectory_is_the_root(self):
+        self.build(sub="site", asset="my%20style.css")
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertIn(os.path.join("site", "index.html"), out)
+
+    def test_canonical_falls_back_to_og_url(self):
+        self.assertEqual(cs.canonical('<meta property="og:url" content="https://y.example/">'), "https://y.example/")
+        self.assertIsNone(cs.canonical("<title>x</title>"))
+
+
+class CliTest(Base):
+    def test_repo_run_also_checks_its_canonical_live_url(self):
+        s = Site()
+        try:
+            code, out = run(["--repo", s.dir, "--json"])
+            rep = json.loads(out)
+            self.assertEqual(code, 0, out)
+            self.assertEqual([t["target"] for t in rep["targets"]],
+                             ["repo:" + os.path.abspath(s.dir), "live:" + s.base])
+            self.assertTrue(rep["pass"])
+            self.assertEqual(rep["renderer"], "raw")
+        finally:
+            s.close()
+
+    def test_healthy_repo_with_dead_live_site_fails(self):
+        s = Site()
+        try:
+            code, out = run(["--repo", s.dir, "--live", "http://127.0.0.1:9/", "--json"])
+            rep = json.loads(out)
+            self.assertEqual(code, 2)
+            self.assertFalse(rep["pass"])
+            self.assertEqual(rep["targets"][1]["checks"][0]["check"], "load")
+        finally:
+            s.close()
+
+    def test_nothing_to_check_exits_2(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(run(["--live", "http://127.0.0.1:9/", "--no-live"])[0], 2)
+
+
+fspec = importlib.util.spec_from_file_location("fleet", os.path.join(HERE, "fleet.py"))
+fleet = importlib.util.module_from_spec(fspec)
+fspec.loader.exec_module(fleet)
+
+
+class FleetTest(unittest.TestCase):
+    """fleet.py is the fleet-wide verdict: one broken landing must turn it red."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+
+    def repo(self, name, script=None):
+        """A checkout whose vendored .smoke/check-site.py is `script`."""
+        path = os.path.join(self.d, name)
+        os.makedirs(os.path.join(path, ".smoke"))
+        if script is not None:
+            with open(os.path.join(path, ".smoke", "check-site.py"), "w", encoding="utf-8") as f:
+                f.write(script)
+        return path
+
+    def reporter(self, name, ok, detail="d"):
+        rep = {"pass": ok, "targets": [
+            {"target": "repo:/x", "checks": [{"check": "og", "pass": ok, "detail": detail}]},
+            {"target": "live:https://x/", "checks": [{"check": "og", "pass": True, "detail": "d"}]}]}
+        return self.repo(name, "import json, sys\nprint(json.dumps(%r))\nsys.exit(%d)\n" % (rep, 0 if ok else 1))
+
+    def main(self, *argv):
+        buf, old = io.StringIO(), fleet.sys.argv
+        fleet.sys.argv = ["fleet.py"] + list(argv)
+        try:
+            with contextlib.redirect_stdout(buf):
+                return fleet.main(), buf.getvalue()
+        finally:
+            fleet.sys.argv = old
+
+    def test_all_pass_exits_0(self):
+        code, out = self.main(self.reporter("a", True), self.reporter("b", True))
+        self.assertEqual(code, 0)
+        self.assertIn("**2/2 PASS**", out)
+
+    def test_one_failure_exits_1_and_is_named(self):
+        code, out = self.main(self.reporter("a", True), self.reporter("b", False, "og.png -> 404"))
+        self.assertEqual(code, 1)
+        self.assertIn("**1/2 PASS**", out)
+        row = next(line for line in out.splitlines() if line.startswith("| b "))
+        self.assertIn("| FAIL |", row)
+        self.assertIn("❌✅", row)  # repo cell, then live cell
+        self.assertIn("repo:og og.png -> 404", row)
+
+    def test_crashing_checker_is_a_failure_not_a_skip(self):
+        code, out = self.main(self.repo("boom", "raise SystemExit('kaput')\n"))
+        self.assertEqual(code, 1)
+        self.assertIn("kaput", out)
+        self.assertIn("**0/1 PASS**", out)
+
+    def test_without_a_vendored_copy_the_canonical_script_runs(self):
+        rep = fleet.run_one(self.repo("bare"))  # no index.html, so the canonical check refuses it
+        self.assertFalse(rep["pass"])
+        self.assertEqual(rep["exit"], 2)
+        self.assertEqual(rep["repo"], "bare")
+        self.assertIn("no index.html", rep["targets"][0]["checks"][0]["detail"])
+
+    def test_json_and_md_outputs_are_written(self):
+        j, m = os.path.join(self.d, "o.json"), os.path.join(self.d, "o.md")
+        self.main(self.reporter("a", True), "--json", j, "--md", m)
+        with open(j, encoding="utf-8") as f:
+            self.assertEqual([(r["repo"], r["exit"]) for r in json.load(f)], [("a", 0)])
+        with open(m, encoding="utf-8") as f:
+            self.assertIn("**1/1 PASS**", f.read())
 
 
 CHROME = cs.find_chrome() if os.environ.get("CHECK_SITE_CHROME", "") != "none" else None
