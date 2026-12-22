@@ -252,5 +252,38 @@ class ProbeMain(unittest.TestCase):
             self.assertEqual(live_probe.load_products(url + "products.json"), ["https://a.example/"])
 
 
+class ProbeRules(unittest.TestCase):
+    """Coverage gap pass 2026-12-22: the probe's own never-ship list."""
+
+    SEVERE = (".git/HEAD", ".git/config", ".env", ".env.production", ".dev.vars", ".planning/STATE.md",
+              ".planning/ROADMAP.md", "CLAUDE.md", "AGENTS.md", ".codegraph/codegraph.db")
+    PLAIN = ("DECISIONS.md", "README.md", ".gitignore", ".github/workflows/test.yml",
+             ".github/workflows/deploy.yml", ".github/dawn-gate/check.py")
+
+    def test_every_never_ship_path_is_asked_for_and_ranked(self):
+        body = (200, "text/plain", b"internal")
+        with serve({}, default=body) as (url, seen):
+            r = live_probe.probe(url)
+        self.assertEqual(sorted(seen), sorted("/" + p for p in self.SEVERE + self.PLAIN))
+        self.assertEqual(sorted(r["severe"]), sorted(self.SEVERE))
+        self.assertEqual(sorted(r["leaks"]), sorted(self.SEVERE + self.PLAIN))
+
+    def test_an_html_fallback_with_a_wrong_content_type_is_not_a_leak(self):
+        for head in (b"<!DOCTYPE html>", b"  \n<html lang=en>"):
+            self.assertFalse(live_probe.is_leak(200, "text/plain", head), head)
+
+
+class GateRules(base.Tmp):
+    def test_every_private_key_name_fails(self):
+        for name in ("id_rsa", "id_ed25519", "id_ecdsa", "id_ecdsa.bak"):
+            self.assertTrue(deploy_gate.is_secret("keys/" + name), name)
+
+    def test_a_leading_slash_in_a_pattern_means_the_set_root(self):
+        write(self.set, "changelog.md")
+        self.assertEqual(gate(self.set, "--allow-md", "/changelog.md")[0], 0)
+        write(self.set, "docs/changelog.md")
+        self.assertEqual(gate(self.set, "--allow-md", "/changelog.md")[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

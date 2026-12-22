@@ -53,6 +53,19 @@ test.describe('expectNoHorizontalOverflow — offender scan and tolerance', () =
     await expectNoHorizontalOverflow(page, { tolerance: 2 });
   });
 
+  test('an element within the tolerance is not blamed for the overflow', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'mobile-360', 'blocked by the mobile innerWidth BUG');
+    await page.setContent(
+      shell(
+        '#near{width:calc(100vw + 2px);height:4px} #far{width:calc(100vw + 40px);height:4px}',
+        '<div id="near"></div><div id="far"></div>',
+      ),
+    );
+    const err = (await expectNoHorizontalOverflow(page, { tolerance: 2 }).catch((e: Error) => e)) as Error;
+    expect(err.message).toContain('div#far');
+    expect(err.message).not.toContain('div#near');
+  });
+
   test('BUG (mobile-360): a moderate overflow is detected at the 360px project', async ({
     page,
   }, testInfo) => {

@@ -316,6 +316,41 @@ describe('consumers.mjs — which repos and package.json files are read', () => 
   });
 });
 
+// Coverage gap pass 2026-12-22: a register that silently drops a repo is green
+// while that repo drifts. BUG 8: raw() turns ANY non-2xx answer (429, 5xx, a
+// revoked token's 401) into "no package.json". BUG 9: GitHub caps the recursive
+// tree listing and says so with `truncated: true`; the script never reads it.
+describe('consumers.mjs — incomplete reads', () => {
+  it('a runtime dependency range wins over the dev range of the same package', () => {
+    const r = run({
+      ...baseRoutes('2.0.0', [{ name: 'both' }]),
+      [`${RAW}/both/main/package.json`]: pkgJson({
+        dependencies: { [PKG]: '^1.0.0' },
+        devDependencies: { [PKG]: '^2.0.0' },
+      }),
+    });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('| both | `^1.0.0` | ❌ DRIFT |');
+  });
+
+  it.fails('BUG: a package.json read that fails with 5xx is not reported as "no consumer"', () => {
+    const r = run({
+      ...baseRoutes('2.0.0', [{ name: 'drifted' }]),
+      [`${RAW}/drifted/main/package.json`]: { status: 503, text: 'unavailable' },
+    });
+    expect(r.code === 0 && !/drifted/.test(r.out + r.err)).toBe(false);
+  });
+
+  it.fails('BUG: a truncated monorepo tree is not reported as a complete register', () => {
+    const r = run({
+      ...baseRoutes('2.0.0', [{ name: 'mono' }]),
+      [`${RAW}/mono/main/package.json`]: pkgJson({ name: 'mono', workspaces: ['apps/*'] }),
+      [`${API}/repos/${OWNER}/mono/git/trees/main?recursive=1`]: { json: { truncated: true, tree: [] } },
+    });
+    expect(r.code === 0 && !/truncated|incomplete/i.test(r.out + r.err)).toBe(false);
+  });
+});
+
 describe('consumers.mjs — tokens, visibility and job summary', () => {
   it('without CONSUMERS_TOKEN: public endpoint, no auth headers, report says public only', () => {
     const r = run({

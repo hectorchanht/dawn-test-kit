@@ -28,9 +28,9 @@ WORKFLOW = os.path.join(HERE, "..", ".github", "workflows", "deploy-gate.yml")
 write = base.write
 
 
-def step(name):
+def step(name, workflow=WORKFLOW):
     """(script, shell argv) of the step called `name` (stdlib only, so no YAML parser)."""
-    with open(WORKFLOW, encoding="utf-8") as fh:
+    with open(workflow, encoding="utf-8") as fh:
         text = fh.read()
     # one chunk per list item of `steps:`
     chunk = next(c for c in re.split(r"(?m)^      - ", text) if c.startswith("name: " + name))
@@ -166,6 +166,94 @@ class ReconcileStep(WorkflowTmp):
         with serve({}) as (url, _):
             _, _, summary = self.reconcile(url)
         self.assertIn("deploy_gate: PASS", summary)
+
+
+class UploadStep(WorkflowTmp):
+    """What the caller's deploy job downloads must be the set that was gated."""
+
+    def setUp(self):
+        super().setUp()
+        with open(WORKFLOW, encoding="utf-8") as fh:
+            self.text = fh.read()
+        self.upload = self.text.split("- uses: actions/upload-artifact@", 1)[1]
+
+    def with_(self, key):
+        return re.search(r"(?m)^          %s: (.+)$" % key, self.upload).group(1)
+
+    def test_uploads_the_directory_the_gate_step_staged(self):
+        self.stage()
+        path = self.with_("path").replace("${{ runner.temp }}", self.temp)
+        self.assertEqual(base.deploy_gate.walk(path), ["index.html"])
+
+    def test_runs_after_the_gate_and_an_empty_set_is_red(self):
+        self.assertLess(self.text.index("name: Stage + gate"), self.text.index("actions/upload-artifact@"))
+        self.assertEqual(self.with_("if-no-files-found"), "error")
+
+    def test_default_name_is_the_one_the_readme_tells_callers_to_download(self):
+        self.assertEqual(self.with_("name"), "${{ inputs.artifact }}")
+        default = re.search(r"(?m)^      artifact:\n(?:        .+\n)*?        default: (.+)$", self.text).group(1)
+        with open(os.path.join(HERE, "..", "README.md"), encoding="utf-8") as fh:
+            self.assertIn("with: { name: %s, path: %s }" % (default, default), fh.read())
+
+    def test_an_allowed_well_known_file_reaches_the_staged_set(self):
+        # guard for the pinned bug below: the gate step itself lets the file through
+        rel = ".well-known/assetlinks.json"
+        write(self.ws, rel, "[]")
+        write(self.ws, ".deploy-gate.json", json.dumps({"allow_dot": [rel]}))
+        self.stage()
+        self.assertIn(rel, self.shipped())
+
+    @unittest.expectedFailure
+    def test_an_allowed_well_known_file_survives_the_upload(self):
+        # BUG: "allow_dot" lets .well-known/assetlinks.json through the gate and into
+        # the staged set, but upload-artifact (v4.4+) drops every path under a
+        # dot-directory unless include-hidden-files is true. The deployed site then
+        # silently lacks the file. (The set is already gated, so uploading it whole
+        # is safe - once the pipefail bug above is fixed.)
+        self.assertEqual(self.with_("include-hidden-files"), "true")
+
+
+class ReconcileMode(WorkflowTmp):
+    def test_reconcile_runs_in_report_mode(self):
+        # Asserted on the text: until the step has pipefail its exit code cannot show it.
+        self.assertIn("--reconcile report", step("Reconcile vs live")[0])
+
+
+PROBE_WORKFLOW = os.path.join(HERE, "..", ".github", "workflows", "fleet-leak-probe.yml")
+
+
+class LeakProbeWorkflow(base.Tmp):
+    """fleet-leak-probe.yml with live_probe.py replaced by a stub of known outcome."""
+
+    def run_step(self, name, exit_code=0):
+        write(self.root, "deploy-gate/live_probe.py",
+              "print('ok     https://a/')\nprint('LEAK   https://b/ README.md')\n"
+              "print('live_probe: 2 properties')\nraise SystemExit(%d)\n" % exit_code)
+        script, argv = step(name, PROBE_WORKFLOW)
+        path = os.path.join(self.root, "step.sh")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(script)
+        return subprocess.run(argv + [path], cwd=self.root, capture_output=True, text=True, timeout=60, env=dict(
+            os.environ, GITHUB_STEP_SUMMARY=os.path.join(self.root, "summary.md"))).returncode
+
+    def test_a_leak_turns_the_job_red(self):
+        self.assertEqual(self.run_step("Probe live fleet", exit_code=1), 1)
+        self.assertEqual(self.run_step("Probe live fleet", exit_code=0), 0)
+
+    def test_the_summary_is_written_for_a_red_run_and_names_the_leaks(self):
+        with open(PROBE_WORKFLOW, encoding="utf-8") as fh:
+            self.assertRegex(fh.read(), r"name: Summary\n        if: always\(\)")
+        self.run_step("Probe live fleet", exit_code=1)
+        self.assertEqual(self.run_step("Summary", exit_code=1), 0)
+        with open(os.path.join(self.root, "summary.md"), encoding="utf-8") as fh:
+            summary = fh.read()
+        self.assertIn("live_probe: 2 properties", summary)
+        self.assertIn("LEAK   https://b/ README.md", summary)
+        self.assertNotIn("ok     https://a/", summary)
+
+    def test_it_runs_daily(self):
+        with open(PROBE_WORKFLOW, encoding="utf-8") as fh:
+            self.assertRegex(fh.read(), r"- cron: '\d+ \d+ \* \* \*'")
 
 
 if __name__ == "__main__":

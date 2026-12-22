@@ -471,5 +471,51 @@ class ChromeRendererTest(Base):
         self.both("text", text="Too short.")
 
 
+class UnreachableTest(unittest.TestCase):
+    """Coverage gap pass 2026-12-22: status 0 (DNS, TLS, timeout) is broken, not skipped."""
+
+    def test_unreachable_asset_and_og_image_fail(self):
+        down = lambda ref: (0, b"")
+        name, ok, detail = cs.assets_check(["https://cdn.example/x.js"], down)
+        self.assertFalse(ok)
+        self.assertIn("https://cdn.example/x.js -> unreachable", detail)
+        self.assertFalse(cs.og_check("https://cdn.example/og.png", down)[1])
+
+
+class SmokeWorkflowTest(unittest.TestCase):
+    """landing/smoke.yml, run in a repo vendored the way the README says."""
+
+    def smoke(self, **kw):
+        with open(os.path.join(HERE, "smoke.yml"), encoding="utf-8") as f:
+            text = f.read()
+        script = text.split("name: check-site (repo tree + live)\n        run: ", 1)[1].splitlines()[0]
+        s = Site(**kw)
+        try:
+            os.mkdir(os.path.join(s.dir, ".smoke"))
+            shutil.copy(os.path.join(HERE, "check-site.py"), os.path.join(s.dir, ".smoke"))
+            p = subprocess.run(["bash", "-e", "-c", script], cwd=s.dir, capture_output=True, text=True,
+                               timeout=120, env=dict(os.environ, CHECK_SITE_CHROME="none"))
+            return p.returncode, p.stdout + p.stderr
+        finally:
+            s.close()
+
+    def test_checks_the_repo_tree_and_its_live_site(self):
+        code, out = self.smoke()
+        self.assertEqual(code, 0, out)
+        self.assertIn("repo:", out)
+        self.assertIn("live:http://127.0.0.1", out)
+
+    def test_a_broken_landing_turns_the_job_red(self):
+        code, out = self.smoke(goal="Aim")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(failed_checks(out), {"goal"})
+
+    def test_runs_on_push_and_daily(self):
+        with open(os.path.join(HERE, "smoke.yml"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertRegex(text, r"(?m)^  push:")
+        self.assertRegex(text, r"- cron: '\d+ \d+ \* \* \*'")
+
+
 if __name__ == "__main__":
     unittest.main()
